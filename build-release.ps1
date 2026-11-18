@@ -7,17 +7,20 @@ param(
     [string[]]$Targets = @(),
     [switch]$SkipRuntime,
     [switch]$SkipTests,
+    [switch]$NativeAot,
     [switch]$Help
 )
 $ErrorActionPreference = 'Stop'
 if ($Help) {
     Write-Host @'
-Usage: ./build-release.ps1 [-Targets <host>,web,android-arm64-v8a,android-x86_64] [-SkipRuntime] [-SkipTests] [-Dotnet path]
+Usage: ./build-release.ps1 [-Targets <host>,web,android-arm64-v8a,android-x86_64] [-SkipRuntime] [-SkipTests] [-NativeAot] [-Dotnet path]
 Installs any missing piece of the pinned toolchain and builds the runtime packs (scripts/build-runtime.ps1; on Windows,
 add linux-x64 to build it in WSL), builds and tests the compiler, publishes dist/aqua/ (compiler, runtime/<target>/,
 web-glue/, libraries/, sdk/, scripts/, examples/) and checks it without an installed .NET (help, compile and run, a
 website and a standalone executable), then packages the VS Code extension with the language server (editors/vscode)
 and archives everything into dist/releases/. -SkipRuntime reuses the runtime packs in .native-build/install.
+-NativeAot publishes the compiler as one native executable (scripts/publish-cli.ps1 -NativeAot; on Windows it needs
+Visual Studio's C++ build tools).
 Requires the .NET 8 SDK and Node.js; the Android packs need ANDROID_HOME with the pinned NDK.
 '@
     exit 0
@@ -130,7 +133,7 @@ try {
 
     Write-Host '[3/6] Publishing dist/aqua'
     $package = Join-Path $repository 'dist/aqua'
-    & (Join-Path $PSScriptRoot 'scripts/publish-cli.ps1') -Dotnet $Dotnet -Runtime $dotnetRuntime -Output $package -Packs $Targets
+    & (Join-Path $PSScriptRoot 'scripts/publish-cli.ps1') -Dotnet $Dotnet -Runtime $dotnetRuntime -Output $package -Packs $Targets -NativeAot:$NativeAot
 
     Write-Host '[4/6] Checking the distribution without an installed .NET'
     $smoke = Join-Path $repository "dist/.release-check-$([Guid]::NewGuid().ToString('N'))"

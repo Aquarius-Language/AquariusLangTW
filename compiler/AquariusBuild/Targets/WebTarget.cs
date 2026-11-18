@@ -60,8 +60,7 @@ public sealed class WebTarget : IWasmBuildTarget
                 File.WriteAllBytes(path, asset.Value);
                 assets[asset.Key] = "assets/" + string.Join('/', asset.Key.Split('/').Select(Uri.EscapeDataString));
             }
-            File.WriteAllText(Path.Combine(site, "aquarius.json"), JsonSerializer.Serialize(new { program = "program.wasm", entry, assets },
-                new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+            File.WriteAllText(Path.Combine(site, "aquarius.json"), JsonSerializer.Serialize(new WebSiteManifest("program.wasm", entry, assets), BuildJson.Site.WebSiteManifest));
         });
     }
 

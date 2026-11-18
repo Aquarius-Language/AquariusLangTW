@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Concurrent;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using AquariusLang.token;
 
@@ -21,7 +19,6 @@ public readonly record struct SourceRange(int Start, int Length) {
 public static class SourceRanges {
     private sealed class Box { public SourceRange Range; }
     private static readonly ConditionalWeakTable<INode, Box> ranges = new();
-    private static readonly ConcurrentDictionary<Type, PropertyInfo?> tokens = new();
 
     internal static void Set(INode? node, int start, int end) {
         if (node == null || start < 0 || end < start) return;
@@ -41,8 +38,7 @@ public static class SourceRanges {
     /// <summary>The range of the node's own token only.</summary>
     public static SourceRange TokenOf(INode? node) {
         if (node == null) return SourceRange.None;
-        var property = tokens.GetOrAdd(node.GetType(), t => t.GetProperty("Token", BindingFlags.Public | BindingFlags.Instance) is { PropertyType: var p } info && p == typeof(Token) ? info : null);
-        if (property?.GetValue(node) is Token token && token.Length > 0) return SourceRange.Of(token);
+        if (node is ITokenNode { Token: { Length: > 0 } token }) return SourceRange.Of(token);
         return SourceRange.None;
     }
 }

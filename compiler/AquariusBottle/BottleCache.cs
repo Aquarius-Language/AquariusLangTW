@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using AquariusLang.Packaging;
 
 namespace AquariusLang.Bottle;
@@ -12,7 +13,7 @@ public sealed record CachedBottle(string Name, string Version, string Hash, stri
 /// <summary>Immutable per-user snapshots of libraries: sources, assets and prebuilt native binaries (native/&lt;target&gt;/).
 /// Resolution pins belong to individual project locks.</summary>
 public sealed class BottleCache {
-    internal static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+
     public string Root { get; }
     public BottleCache(string? root = null) {
         Root = Path.GetFullPath(root ?? System.Environment.GetEnvironmentVariable("AQUA_BOTTLE_HOME") ?? Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile), ".aquarius", "bottles"));
@@ -30,7 +31,7 @@ public sealed class BottleCache {
     }
     public CachedBottle Get(string key, bool verify = true) {
         string directory = PackageRoot(key);
-        var package = Read<CachedBottle>(Path.Combine(directory, "package.json"));
+        var package = Read(Path.Combine(directory, "package.json"), BottleJson.Default.CachedBottle);
         if (string.IsNullOrEmpty(package.Name) || package.Version == null || package.Hash == null || package.Source == null || package.Dependencies == null || !ProjectManifest.ValidName(package.Name) || package.Hash.Length != 64 || package.Key != key) throw new InvalidDataException($"Invalid cache record: {key}");
         if (verify && HashDirectory(ContentRoot(package)) != package.Hash) throw new InvalidDataException($"Cached library {key} failed integrity verification. Remove that cache version and reinstall from a trusted source.");
         var manifest = ProjectManifest.Load(ContentRoot(package));
@@ -78,7 +79,7 @@ public sealed class BottleCache {
                 // Two projects may use the same source with different compatible child versions.
                 return existing with { Dependencies = dependencies };
             }
-            Write(Path.Combine(stage, "package.json"), package);
+            Write(Path.Combine(stage, "package.json"), package, BottleJson.Default.CachedBottle);
             // A scanner may still hold a just-copied file; wait that out instead of failing the restore.
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!); AquariusLang.FileSystem.TransientFileLocks.Retry(() => Directory.Move(stage, destination), accessDenied: true);
             return package;
@@ -94,7 +95,7 @@ public sealed class BottleCache {
             foreach (string versionDirectory in Directory.EnumerateDirectories(nameDirectory)) {
                 if (versionDirectory.Equals(directory, StringComparison.OrdinalIgnoreCase)) continue;
                 SafeFiles.Check(Root, versionDirectory);
-                var package = Read<CachedBottle>(Path.Combine(versionDirectory, "package.json"));
+                var package = Read(Path.Combine(versionDirectory, "package.json"), BottleJson.Default.CachedBottle);
                 if (package.Dependencies == null) throw new InvalidDataException("Invalid cached dependency descriptor.");
                 if (package.Dependencies.Values.Contains(key)) throw new InvalidDataException($"Cannot remove {key}; cached {package.Key} depends on it.");
             }
@@ -116,12 +117,12 @@ public sealed class BottleCache {
         return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
     }
     internal static string HashText(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
-    internal static T Read<T>(string file) {
+    internal static T Read<T>(string file, JsonTypeInfo<T> type) {
         if (new FileInfo(file).Length > 16 * 1024 * 1024) throw new InvalidDataException($"Bottle record exceeds the size limit: {file}");
-        try { return JsonSerializer.Deserialize<T>(File.ReadAllText(file), JsonOptions) ?? throw new InvalidDataException($"Empty Bottle record: {file}"); }
+        try { return JsonSerializer.Deserialize(File.ReadAllText(file), type) ?? throw new InvalidDataException($"Empty Bottle record: {file}"); }
         catch (JsonException e) { throw new InvalidDataException($"Invalid Bottle record: {file}", e); }
     }
-    internal static void Write<T>(string file, T value) => AtomicText(file, JsonSerializer.Serialize(value, JsonOptions) + "\n");
+    internal static void Write<T>(string file, T value, JsonTypeInfo<T> type) => AtomicText(file, JsonSerializer.Serialize(value, type) + "\n");
     internal static void AtomicText(string file, string text) {
         string stage = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try { File.WriteAllText(stage, text, new UTF8Encoding(false)); File.Move(stage, file, true); }

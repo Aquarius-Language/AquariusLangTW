@@ -7,6 +7,11 @@ namespace AquariusLang.ast {
     /// <summary>
 /// The base Node interface.
 /// </summary>
+/// <summary>A node made from one token of its own (a keyword, an operator, a literal), whose range errors fall back on.</summary>
+public interface ITokenNode {
+    Token Token { get; }
+}
+
 public interface INode {
     string TokenLiteral();  // Returns the literal value of the token it’s associated with. TokenLiteral() will be used only for debugging and testing.
     string String(); // This is for easier printing debugging.
@@ -44,7 +49,7 @@ public interface IExpression : INode {
 /// is valid after the equal sign: let x = 5 * 5 is as valid as let y = add(2, 2) * 5 / 10;)
 /// , and one for the token.
 /// </summary>
-public class LetStatement : IStatement {
+public class LetStatement : IStatement, ITokenNode {
     private Token token; // the token.LET token
     private Identifier name;
     private IExpression value; // The expression that produces the value.
@@ -110,7 +115,7 @@ public class LetStatement : IStatement {
     }
 }
 
-public class ReturnStatement : IStatement {
+public class ReturnStatement : IStatement, ITokenNode {
     private Token token;
     private IExpression returnValue;
 
@@ -155,7 +160,7 @@ public class ReturnStatement : IStatement {
 }
 
 /// <summary><c>繼續;</c> / <c>continue;</c>: start the innermost loop's next iteration (its update part runs first).</summary>
-public sealed class ContinueStatement : IStatement {
+public sealed class ContinueStatement : IStatement, ITokenNode {
     public Token Token { get; }
     public ContinueStatement(Token token) { Token = token; }
     public string TokenLiteral() => Token.Literal;
@@ -163,7 +168,7 @@ public sealed class ContinueStatement : IStatement {
     public string String() => "(" + Token.Literal + ")";
 }
 
-public class BreakStatement : IStatement {
+public class BreakStatement : IStatement, ITokenNode {
     private Token token;
 
     public BreakStatement(Token token) {
@@ -192,7 +197,7 @@ public class BreakStatement : IStatement {
 /// let x = 5; // Let statement.
 /// x + 10; // Expression statement.
 /// </summary>
-public class ExpressionStatement : IStatement {
+public class ExpressionStatement : IStatement, ITokenNode {
     private Token token;
     private IExpression expression;
 
@@ -231,7 +236,7 @@ public class ExpressionStatement : IStatement {
     }
 }
 
-public class BlockStatement : IStatement {
+public class BlockStatement : IStatement, ITokenNode {
     private Token token;
     private IStatement[] statements;
 
@@ -282,7 +287,7 @@ public class BlockStatement : IStatement {
 /// Expression? It’s to keep things simple. Identifiers in other parts of a Monkey program do
 /// produce values, e.g.: let x = valueProducingIdentifier;.
 /// </summary>
-public class Identifier : IExpression {
+public class Identifier : IExpression, ITokenNode {
     private Token token; // the token.IDENT token
     private string value;
 
@@ -323,7 +328,7 @@ public class Identifier : IExpression {
 }
 
 /// <summary><c>...陣列</c> / <c>...array</c> in an array literal: every element of the array, in order.</summary>
-public sealed class SpreadElement : IExpression {
+public sealed class SpreadElement : IExpression, ITokenNode {
     public Token Token { get; set; }
     public IExpression Value { get; set; }
     public SpreadElement(Token token, IExpression value) { Token = token; Value = value; }
@@ -334,7 +339,7 @@ public sealed class SpreadElement : IExpression {
 
 /// <summary><c>如果 (條件) 元素 否則 元素</c> / <c>if (condition) element else element</c> in an array literal: the first
 /// element when the condition holds, else the second one or nothing.</summary>
-public sealed class CollectionIf : IExpression {
+public sealed class CollectionIf : IExpression, ITokenNode {
     public Token Token { get; set; }
     public IExpression Condition { get; set; } = null!;
     public IExpression Then { get; set; } = null!;
@@ -348,7 +353,7 @@ public sealed class CollectionIf : IExpression {
 /// <summary><c>迴圈 (變數 i = 0; i &lt; n; i++) 元素</c> / <c>for (var i = 0; i &lt; n; i++) element</c> in an array literal:
 /// the element once per iteration. <see cref="Loop"/> is the loop with the element as its body's one statement, so every
 /// pass over loops (scopes, types) sees it as a loop.</summary>
-public sealed class CollectionFor : IExpression {
+public sealed class CollectionFor : IExpression, ITokenNode {
     public Token Token { get; set; }
     public ForLoopLiteral Loop { get; set; } = null!;
     public IExpression Element { get; set; } = null!;
@@ -358,7 +363,7 @@ public sealed class CollectionFor : IExpression {
     public string String() => $"for ({Loop?.DeclareStatement?.String()} {Loop?.ConditionalExpression?.String()}; {Loop?.ValueChangeStatement?.String()}) {Element?.String()}";
 }
 
-public class IncrementExpression : IExpression {
+public class IncrementExpression : IExpression, ITokenNode {
     public Token Token { get; set; }
     public IExpression Operand { get; set; }
     public bool IsPrefix { get; set; }
@@ -375,7 +380,7 @@ public class IncrementExpression : IExpression {
 }
 
 /// <summary>The null literal, <c>空值</c> / <c>null</c>: the value of a missing field, entry or array element.</summary>
-public sealed class NullLiteral : IExpression {
+public sealed class NullLiteral : IExpression, ITokenNode {
     public Token Token { get; }
     public NullLiteral(Token token) { Token = token; }
     public string TokenLiteral() => Token.Literal;
@@ -383,7 +388,7 @@ public sealed class NullLiteral : IExpression {
     public string String() => Token.Literal;
 }
 
-public class BooleanLiteral : IExpression {
+public class BooleanLiteral : IExpression, ITokenNode {
     private Token token;
     private bool value;
 
@@ -414,7 +419,7 @@ public class BooleanLiteral : IExpression {
     }
 }
 
-public class IntegerLiteral : IExpression {
+public class IntegerLiteral : IExpression, ITokenNode {
     private Token token;
     private int value;
 
@@ -449,7 +454,7 @@ public class IntegerLiteral : IExpression {
     }
 }
 
-public class FloatLiteral : IExpression {
+public class FloatLiteral : IExpression, ITokenNode {
     private Token token;
     private float value;
 
@@ -484,7 +489,7 @@ public class FloatLiteral : IExpression {
     }
 }
 
-public class DoubleLiteral : IExpression {
+public class DoubleLiteral : IExpression, ITokenNode {
     private Token token;
     private double value;
 
@@ -519,7 +524,7 @@ public class DoubleLiteral : IExpression {
     }
 }
 
-public class PrefixExpression : IExpression {
+public class PrefixExpression : IExpression, ITokenNode {
     private Token token; // The prefix token, e.g. !
     private string _operator;
     private IExpression right;
@@ -571,7 +576,7 @@ public class PrefixExpression : IExpression {
     }
 }
 
-public class InfixExpression : IExpression {
+public class InfixExpression : IExpression, ITokenNode {
     private Token token; // The operator token, e.g. +
     private IExpression left;
     private string _operator;
@@ -637,7 +642,7 @@ public class InfixExpression : IExpression {
     }
 }
 
-public class IfExpression : IExpression {
+public class IfExpression : IExpression, ITokenNode {
     private Token token;  // The 'if' token.
     private IExpression condition;
     private BlockStatement consequence; // Series of statements under "if".
@@ -749,7 +754,7 @@ public class IfExpression : IExpression {
 /// ConditionalExpressions: for (...; i < a, j > b; ...
 /// ValueChangeStatements: for (...; ...; i++, j--)...
 /// </summary>
-public class ForLoopLiteral : IExpression {
+public class ForLoopLiteral : IExpression, ITokenNode {
     private Token token;
     private LetStatement declareStatement;
     private IExpression conditionalExpression;
@@ -816,7 +821,7 @@ public class ForLoopLiteral : IExpression {
     }
 }
 
-public class FunctionLiteral : IExpression {
+public class FunctionLiteral : IExpression, ITokenNode {
     private Token token; // The 'fn' token.
     private Identifier[] parameters;
     private BlockStatement body;
@@ -898,7 +903,7 @@ public sealed class AwaitExpression : CallExpression {
     public override string String() => "(await " + Operand?.String() + ")";
 }
 
-public class CallExpression : IExpression {
+public class CallExpression : IExpression, ITokenNode {
     private Token token; // The '(' token.
     private IExpression function; // Identifier or FunctionLiteral.
     private IExpression[] arguments;
@@ -967,7 +972,7 @@ public class CallExpression : IExpression {
 /// <summary>The <c>匯出</c> / <c>export</c> keyword before a declaration, with the public name given as <c>匯出("name")</c>.</summary>
 public sealed record ExportMark(Token Keyword, string? Name);
 
-public class StructStatement : IStatement {
+public class StructStatement : IStatement, ITokenNode {
     public Token Token { get; set; }
     public Identifier Name { get; set; } = null!;
     /// <summary>An optional second name of the same type (<c>結構 點, Point { ... }</c>).</summary>
@@ -1023,7 +1028,7 @@ public class AbstractSyntaxTree : INode {
     }
 }
 
-public class StringLiteral : IExpression {
+public class StringLiteral : IExpression, ITokenNode {
     private Token token;
     private string value;
 
@@ -1057,7 +1062,7 @@ public class StringLiteral : IExpression {
     }
 }
 
-public class ArrayLiteral : IExpression {
+public class ArrayLiteral : IExpression, ITokenNode {
     private Token token;
     private IExpression[] elements;
 
@@ -1103,7 +1108,7 @@ public class ArrayLiteral : IExpression {
     }
 }
 
-public class IndexExpression : IExpression {
+public class IndexExpression : IExpression, ITokenNode {
     private Token token;
     private IExpression left;
     private IExpression index;
@@ -1157,7 +1162,7 @@ public class IndexExpression : IExpression {
     }
 }
 
-public class HashLiteral : IExpression {
+public class HashLiteral : IExpression, ITokenNode {
     private Token token;
     private Dictionary<IExpression, IExpression> pairs;
 

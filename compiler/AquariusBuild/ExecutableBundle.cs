@@ -16,7 +16,7 @@ public static class ExecutableBundle {
     public const long MaxWasmBytes = WasmApplication.MaxPackageBytes + 16 * 1024 * 1024;
     private const int MaxMetadataBytes = 64 * 1024;
     private static ReadOnlySpan<byte> Magic => "AQUARIUS-APP-V2!"u8;
-    private sealed record Metadata(string EntryPoint);
+
     public sealed record Program(WasmApplication Package, string EntryPoint);
 
     public static bool HasProgram(Stream executable) {
@@ -41,7 +41,7 @@ public static class ExecutableBundle {
         wasm.Position = 0;
         var package = WasmApplication.Load(wasm);
         string entry = package.ResolveScript(entryPoint ?? package.EntryPoint);
-        byte[] metadata = JsonSerializer.SerializeToUtf8Bytes(new Metadata(entry));
+        byte[] metadata = JsonSerializer.SerializeToUtf8Bytes(new ExecutableMetadata(entry), BuildJson.Default.ExecutableMetadata);
         if (metadata.Length > MaxMetadataBytes) throw new InvalidDataException("Executable metadata exceeds the size limit.");
         wasm.Position = 0;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -77,8 +77,8 @@ public static class ExecutableBundle {
             throw new InvalidDataException("Aquarius executable payload checksum mismatch.");
         executable.Position = start + wasmLength;
         byte[] bytes = new byte[metadataLength]; executable.ReadExactly(bytes);
-        Metadata? metadata;
-        try { metadata = JsonSerializer.Deserialize<Metadata>(bytes); }
+        ExecutableMetadata? metadata;
+        try { metadata = JsonSerializer.Deserialize(bytes, BuildJson.Default.ExecutableMetadata); }
         catch (JsonException error) { throw new InvalidDataException("Invalid executable entry metadata.", error); }
         if (metadata?.EntryPoint == null) throw new InvalidDataException("Missing executable entry point.");
         using var wasm = new SliceStream(executable, start, wasmLength);

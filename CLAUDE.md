@@ -33,7 +33,10 @@ it works. (繁中摘要見文末。)
    library and is self-contained (it could move to its own repository).
 7. **LLVM Clang everywhere.** Every C/C++ binary for every target is built with the pinned Clang through the CMake
    toolchain files in `runtime/sdk/cmake/toolchains/` (pins in `scripts/toolchain.json`). Windows is Clang + MinGW
-   (llvm-mingw sysroot), never MSVC. Android uses the pinned NDK's Clang.
+   (llvm-mingw sysroot), never MSVC. Android uses the pinned NDK's Clang. The one exception is the compiler's own
+   Native AOT publish (`scripts/publish-cli.ps1 -NativeAot`): .NET links the `aqua` executable with the platform's
+   linker, which on Windows is Visual Studio's `link.exe` and the Windows SDK. It builds no C/C++ of ours and nothing
+   an application, runtime or library ships.
 8. **External libraries look exactly like default ones.** A Bottle library is Aquarius sources plus, optionally, a
    native part built from the same kind of folder with `aqua_add_library`; its modules register through `aqua.h`
    (`AQUA_LIBRARY`) and bind to the runtime through the function table. No other mechanism (no buffer ABIs, no
@@ -120,7 +123,8 @@ and runs in WSL (see `docs/linux.md`).
   that never ship with applications: `scripts/`, `editors/vscode`, `website/`, the native library tests' consumer in `tests/exports/`); no Python or code generators.
 - The library's folder is self-contained; its dependencies are pinned in it; its symbols stay private.
 - Glue functions only call Web APIs; the logic is in C/C++/Rust.
-- No MSVC, no target list hard-coded in a new place, no leftover code of an old design.
+- No MSVC (except the linker of the compiler's Native AOT publish), no target list hard-coded in a new place, no
+  leftover code of an old design.
 - Target-specific optimizations live only in engine/platform layers, keep the portable path and have a comparison test.
 - Docs and tests updated with the change.
 
@@ -129,5 +133,6 @@ and runs in WSL (see `docs/linux.md`).
 C# 只是編譯器；各平台執行環境是原生的 C（桌面與行動用 Wasmtime，網頁用瀏覽器的 WebAssembly），平台差異放在很薄的
 `runtime/platform/<os>`。預設與外部函式庫只能用星泉、C、C++、Rust 撰寫，每個函式庫一個根資料夾、一份原始碼以前置處理
 器跨平台編譯。JavaScript 只在 `web-glue/`，只用來把網頁 API 交給 WebAssembly 使用，不得撰寫函式庫邏輯。所有平台都用
-LLVM Clang（Windows 為 Clang + MinGW，不用 MSVC）。保持簡單、不留舊架構的東西，並為未來的新平台預留清楚的擴充點。
+LLVM Clang（Windows 為 Clang + MinGW，不用 MSVC；唯一例外是編譯器本身的 Native AOT 發佈，由 .NET 以 Visual Studio 的
+link.exe 連結 `aqua` 執行檔）。保持簡單、不留舊架構的東西，並為未來的新平台預留清楚的擴充點。
 各平台可在自己的引擎或平台層（`runtime/host/engine_*.c`、`runtime/platform/<os>`）加入選用的效能最佳化（引擎設定、SIMD 等，依能力偵測選用），但所有平台執行同一份可攜 `.wasm`，最佳化必須保留可攜路徑作為後備、結果完全相同，並有比對測試；不得削弱任何平台的編譯與執行能力。

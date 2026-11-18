@@ -90,7 +90,7 @@ written so a macOS host needs only its runtime target. Prepare:
 | Android SDK (`ANDROID_HOME`) with NDK 28.2 | Only for the Android packs. |
 
 The script checks the pinned toolchain (LLVM Clang, the llvm-mingw sysroot, the WASI sysroot, CMake, Ninja, Wasmtime
-and a JDK; never MSVC): whatever `.native-build` lacks is downloaded per `scripts/toolchain.json` and SHA-256-verified,
+and a JDK; never MSVC, except that `scripts/publish-cli.ps1 -NativeAot` links the compiler with Visual Studio's linker): whatever `.native-build` lacks is downloaded per `scripts/toolchain.json` and SHA-256-verified,
 and the script stops with a clear error when it cannot be. `scripts/install-toolchain.ps1 -Targets
 windows-x64,android-arm64-v8a,android-x86_64` installs it ahead of time.
 

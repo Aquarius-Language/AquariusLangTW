@@ -1,6 +1,6 @@
 # Publishes the aqua distribution layout: the self-contained compiler and everything it builds applications from.
 #   dist/aqua/
-#     aqua(.exe) + compiler files   the CLI (self-contained .NET publish)
+#     aqua(.exe) + compiler files   the CLI (self-contained .NET publish, ReadyToRun; with -NativeAot one native aqua(.exe))
 #     runtime/<target>/              runtime packs from .native-build/install (scripts/build-runtime.ps1)
 #     web-glue/                      the web glue (the JavaScript of exported sites)
 #     libraries/<name>/              each default library's aqua.toml, aqua/ sources, README and docs/ (what the compiler reads)
@@ -8,8 +8,11 @@
 #     scripts/                       the toolchain pins and installers the SDK's toolchain files use
 #     examples/                      the example tree
 #     <tool>(.exe), wellplay/, ...   tools written in AquariusLang (tools/<name>/build.ps1), such as aqua_wellplay
-#   scripts/publish-cli.ps1 [-Runtime win-x64|linux-x64] [-Output dist/aqua] [-Packs windows-x64,web,...]
-param([string]$Dotnet = 'dotnet', [string]$Runtime = 'win-x64', [string]$Output = 'dist/aqua', [string[]]$Packs = @())
+#   scripts/publish-cli.ps1 [-Runtime win-x64|linux-x64] [-Output dist/aqua] [-Packs windows-x64,web,...] [-NativeAot]
+# -NativeAot compiles the compiler ahead of time into one native executable that starts without loading .NET (about
+# 40 ms sooner per command). .NET links it with the platform's linker: on Windows, Visual Studio's C++ tools (link.exe and
+# the Windows SDK; CLAUDE.md rule 7 allows them for this alone), on Linux and macOS the system's clang.
+param([string]$Dotnet = 'dotnet', [string]$Runtime = 'win-x64', [string]$Output = 'dist/aqua', [string[]]$Packs = @(), [switch]$NativeAot)
 $ErrorActionPreference = 'Stop'
 $repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $Packs = @($Packs | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
@@ -18,9 +21,18 @@ $Output = [IO.Path]::GetFullPath($Output)
 if (-not $Output.StartsWith($repository, [StringComparison]::OrdinalIgnoreCase) -or $Output -eq $repository) { throw "Publish inside the repository (dist/...), not $Output." }
 if (Test-Path -LiteralPath $Output) { Remove-Item -LiteralPath $Output -Recurse -Force }
 
+$compilation = if ($NativeAot) { @('-p:PublishAot=true', '-p:PublishReadyToRun=false') } else { @('-p:PublishSingleFile=false', '-p:PublishTrimmed=false') }
+if ($NativeAot -and [IO.Path]::DirectorySeparatorChar -eq '\') {
+    # .NET's ILCompiler finds Visual Studio's linker through vswhere, which Visual Studio installs outside PATH.
+    $installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer'
+    if (-not (Test-Path -LiteralPath (Join-Path $installer 'vswhere.exe'))) { throw 'Native AOT on Windows needs Visual Studio with the C++ build tools (vswhere.exe was not found).' }
+    $env:PATH = $installer + [IO.Path]::PathSeparator + $env:PATH
+}
 & $Dotnet publish (Join-Path $repository 'compiler/AquariusCli/AquariusCli.csproj') -c Release -r $Runtime --self-contained true `
-    -p:PublishSingleFile=false -p:PublishTrimmed=false -p:DebugType=None -p:DebugSymbols=false --nologo -o $Output
+    @compilation -p:DebugType=None -p:DebugSymbols=false --nologo -o $Output
 if ($LASTEXITCODE -ne 0) { throw 'Publishing the compiler failed.' }
+# The native linker's debug symbols are for debugging the compiler itself, not part of the distribution.
+if ($NativeAot) { Get-ChildItem -LiteralPath $Output -Filter *.pdb | Remove-Item -Force }
 
 function Copy-Folder([string]$Source, [string]$Destination) {
     New-Item -ItemType Directory -Path (Split-Path $Destination) -Force | Out-Null

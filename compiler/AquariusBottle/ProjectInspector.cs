@@ -6,7 +6,7 @@ public static class ProjectInspector {
         cache ??= new();
         string lockPath = Path.Combine(project.Root, ProjectManifest.LockName);
         if (File.Exists(lockPath)) {
-            var saved = BottleCache.Read<BottleLock>(lockPath);
+            var saved = BottleCache.Read(lockPath, BottleJson.Default.BottleLock);
             if (saved.ManifestHash == project.ContentHash) {
                 var resolved = new BottleManager(cache).ReadLocked(project, saved, verify: verify);
                 return resolved.Packages.ToDictionary(p => p.Name, p => ProjectManifest.Load(cache.ContentRoot(p)), StringComparer.OrdinalIgnoreCase);
@@ -36,7 +36,7 @@ public static class ProjectInspector {
         }
         CachedBottle? ownerRecord = null;
         string record = Path.Combine(Path.GetDirectoryName(project.Root)!, "package.json");
-        if (Path.GetFileName(project.Root) == "content" && File.Exists(record)) ownerRecord = BottleCache.Read<CachedBottle>(record);
+        if (Path.GetFileName(project.Root) == "content" && File.Exists(record)) ownerRecord = BottleCache.Read(record, BottleJson.Default.CachedBottle);
         Walk(project, ownerRecord);
         foreach (var library in libraries.Values) if (project.Platforms.Except(library.Platforms).Any()) throw new InvalidDataException($"{library.Name} does not support all declared project platforms.");
         return libraries;

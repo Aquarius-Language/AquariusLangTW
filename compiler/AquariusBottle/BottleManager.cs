@@ -19,7 +19,7 @@ public sealed class BottleManager(BottleCache? cache = null) {
         string fingerprint = BottleCache.HashText(File.ReadAllText(project.FilePath));
         BottleLock? pins = null;
         if (!update && File.Exists(lockPath)) {
-            var saved = BottleCache.Read<BottleLock>(lockPath);
+            var saved = BottleCache.Read(lockPath, BottleJson.Default.BottleLock);
             if (saved.Format != 1 || saved.Packages == null || saved.Direct == null || saved.Packages.Count > 1000) throw new InvalidDataException("Invalid or unsupported Bottle lock format.");
             if (saved.ManifestHash == fingerprint) {
                 // A checked-in lock may be restored into an empty cache on another machine.
@@ -106,7 +106,7 @@ public sealed class BottleManager(BottleCache? cache = null) {
         var packages = selected.Values.OrderBy(p => p.Name, StringComparer.Ordinal).ToList();
         var result = new ResolvedProject(project, packages); ValidatePlatforms(result, target, Cache);
         if (pins != null) return ReadLocked(project, pins, target);
-        if (persistLock) BottleCache.Write(lockPath, new BottleLock(1, fingerprint, direct, packages));
+        if (persistLock) BottleCache.Write(lockPath, new BottleLock(1, fingerprint, direct, packages), BottleJson.Default.BottleLock);
         return result;
     }
 
@@ -174,7 +174,7 @@ public sealed class BottleManager(BottleCache? cache = null) {
     public void Uninstall(string name, string projectPath) {
         using var held = Cache.Acquire(); var project = ProjectManifest.Load(projectPath);
         string lockPath = Path.Combine(project.Root, ProjectManifest.LockName);
-        BottleLock? previous = File.Exists(lockPath) ? BottleCache.Read<BottleLock>(lockPath) : null;
+        BottleLock? previous = File.Exists(lockPath) ? BottleCache.Read(lockPath, BottleJson.Default.BottleLock) : null;
         if (previous != null && previous.ManifestHash == project.ContentHash) ReadLocked(project, previous);
         else previous = null;
         if (!project.Model.TryGetValue("dependencies", out var value) || value is not TomlTable dependencies) throw new InvalidDataException($"No direct dependency named {name}.");
@@ -190,7 +190,7 @@ public sealed class BottleManager(BottleCache? cache = null) {
             var direct = previous.Direct.Where(d => !d.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).ToDictionary(d => d.Key, d => d.Value);
             foreach (string packageKey in direct.Values) Visit(packageKey);
             var pruned = new BottleLock(1, updated.ContentHash, direct, previous.Packages.Where(p => reached.Contains(p.Key)).ToList());
-            ReadLocked(updated, pruned); BottleCache.Write(lockPath, pruned);
+            ReadLocked(updated, pruned); BottleCache.Write(lockPath, pruned, BottleJson.Default.BottleLock);
         });
     }
     private static void SaveAndRestore(ProjectManifest project, Action restore) {
