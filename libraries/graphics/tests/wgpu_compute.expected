@@ -2,6 +2,6 @@ buffer 0.5 3.5 297.5
 texture 0 0 255 255 255
 volume 2016 27
 sampled 60 0 120
-instanced [64, 127, 191, 0]
-indirect [64, 127, 191, 255]
+instanced [51, 102, 153, 0]
+indirect [51, 102, 153, 204]
 dispatch indirect 6

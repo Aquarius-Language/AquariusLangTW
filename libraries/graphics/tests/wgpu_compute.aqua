@@ -82,7 +82,7 @@ var columns = device.CreateShader("@vertex fn vs_main(input: VertexInput, @built
     var o: VertexOutput;
     let x = (input.position.x * 0.5 + 0.5 + f32(instance)) / 4.0 * 2.0 - 1.0;
     o.position = vec4<f32>(x, input.position.y, 0.0, 1.0);
-    o.vertexColor = vec4<f32>(f32(instance + 1u) / 4.0, 0.0, 0.0, 1.0);
+    o.vertexColor = vec4<f32>(f32(instance + 1u) / 5.0, 0.0, 0.0, 1.0); // 51, 102, ...: no channel lands on a half
     return o;
 }", "@fragment fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> { return input.vertexColor; }");
 var strip = device.CreateRenderTarget(4, 1, "rgba8unorm");
