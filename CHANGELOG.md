@@ -14,6 +14,18 @@ Build:
   system's `tar.exe` (a GNU `tar` earlier on `PATH`, such as Git Bash's, read `C:` as a remote host). The
   ahead-of-time library is built before the executable, so a failed build no longer leaves an executable that cannot
   start.
+- `scripts/publish-cli.ps1 -NativeAot` (and `build-release.ps1 -NativeAot`) publishes the compiler with .NET Native AOT:
+  one native `aqua` executable that starts without loading .NET, so every command starts about 40 ms sooner and
+  `aqua build` of a small program finishes about 4 times sooner. On Windows it needs Visual Studio's C++ build tools,
+  whose linker .NET uses (CLAUDE.md rule 7 now allows that linker for this alone). The compiler no longer uses reflection:
+  Bottle records, executable metadata and web manifests are written by generated JSON code (same files as before).
+
+Tests:
+
+- On the web and Android, a runtime error's location and call stack (standard error) no longer mix into the output the
+  library tests compare: the web page keeps standard error apart (`window.aquarius.state.errors`) and `web-run.mjs` and
+  `android-run.ps1` print it on standard error, like the desktop launcher.
+- `graphics/wgpu_compute` samples a value that is a whole number on every GPU (it read 127 or 128).
 
 Performance (generic code, every target):
 

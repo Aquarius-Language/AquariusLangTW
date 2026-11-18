@@ -105,12 +105,18 @@ try {
         $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
         do {
             Start-Sleep -Milliseconds 500
-            $log = @(& $adb logcat -d -T $since -v raw -s 'Aquarius:*' 'AndroidRuntime:E' 'DEBUG:F' 'libc:F')
+            # -v tag: "I/Aquarius: line"; the runtime logs standard output at INFO and standard error at WARN.
+            $log = @(& $adb logcat -d -T $since -v tag -s 'Aquarius:*' 'AndroidRuntime:E' 'DEBUG:F' 'libc:F')
             $text = $log -join "`n"
         } while ($text -notmatch 'AQUARIUS_ANDROID_(OK|ERROR)|FATAL EXCEPTION|Fatal signal' -and [DateTime]::UtcNow -lt $deadline)
-        # The program's output only: the markers become the exit status.
-        $lines = @($log | Where-Object { $_ -notmatch '^-{9} beginning of' -and $_ -notmatch '^AQUARIUS_(ENGINE|ANDROID_OK|ANDROID_ERROR)' })
-        $lines | ForEach-Object { Write-Output $_ }
+        # The program's output only: the markers become the exit status. Its standard error (WARN) goes to standard error,
+        # like the desktop launcher's; everything else (output, and crash reports) to standard output.
+        foreach ($entry in $log) {
+            if ($entry -match '^-{9} beginning of') { continue }
+            $line = $entry -replace '^[VDIWEF]/Aquarius\s*(\(\s*\d+\))?: ', ''
+            if ($line -match '^AQUARIUS_(ENGINE|ANDROID_OK|ANDROID_ERROR)') { continue }
+            if ($entry -match '^W/Aquarius') { [Console]::Error.WriteLine($line) } else { Write-Output $line }
+        }
         if ($text -notmatch 'AQUARIUS_ANDROID_OK') {
             if ($text -notmatch 'AQUARIUS_ANDROID_(OK|ERROR)|FATAL EXCEPTION|Fatal signal') { Write-Error "Timed out after $TimeoutSeconds s." }
             exit 1

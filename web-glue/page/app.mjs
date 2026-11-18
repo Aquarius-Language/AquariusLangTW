@@ -5,7 +5,8 @@ import { startApplication } from './glue/index.mjs';
 
 const output = document.getElementById('output'), error = document.getElementById('error');
 const parameters = new URLSearchParams(location.search);
-const state = { status: 'loading', exitCode: null, lines: [] };
+// lines: what the program printed (standard output); errors: standard error (a runtime error's location and call stack).
+const state = { status: 'loading', exitCode: null, lines: [], errors: [] };
 
 async function run() {
     const manifest = await (await fetch('aquarius.json')).json();
@@ -29,7 +30,7 @@ async function run() {
                 ...(parameters.get('frames') ? { AQUARIUS_GRAPHICS_FRAMES: parameters.get('frames') } : {}),
             },
             output: (stream, line) => {
-                state.lines.push(line);
+                (stream === 2 ? state.errors : state.lines).push(line);
                 (stream === 2 ? error : output).textContent += line + '\n';
             },
             signal: controller.signal,

@@ -67,6 +67,7 @@ try {
     await page.waitForFunction(() => ['finished', 'failed'].includes(window.aquarius?.state?.status), null, { timeout });
     const state = await page.evaluate(() => window.aquarius.state);
     for (const line of state.lines) console.log(line);
+    for (const line of state.errors ?? []) console.error(line);
     if (screenshot) await page.screenshot({ path: screenshot });
     code = state.status === 'finished' ? state.exitCode : 3;
 } catch (error) {

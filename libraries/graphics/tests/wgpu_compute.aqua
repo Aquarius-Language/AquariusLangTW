@@ -54,7 +54,8 @@ read3.Dispatch(1);
 var s = sums.Read();
 print("volume", s[0], s[1]);
 
-# 4. A render shader samples the volume (texture_3d<f32>, filtered) at the middle of a cell.
+# 4. A render shader samples the volume (texture_3d<f32>, filtered) at the middle of a cell. Dividing by 4.25 keeps each
+# channel a whole number (60, 120): 0.5 would read 127 or 128 depending on the GPU's rounding.
 var show = device.CreateShader("@vertex fn vs_main(@builtin(vertex_index) i: u32) -> VertexOutput {
     var o: VertexOutput;
     let x = f32((i << 1u) & 2u); let y = f32(i & 2u);
@@ -64,7 +65,7 @@ var show = device.CreateShader("@vertex fn vs_main(@builtin(vertex_index) i: u32
 @group(2) @binding(8) var linear: sampler;
 @fragment fn fs_main(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
     let v = textureSampleLevel(cells, linear, vec3<f32>(0.375, 0.125, 0.625), 0.0);
-    return vec4<f32>(v.x / 4.0, v.y / 4.0, v.z / 4.0, 1.0);
+    return vec4<f32>(v.x / 4.25, v.y / 4.25, v.z / 4.25, 1.0);
 }");
 show.SetTexture("cells", volume);
 var shown = device.CreateRenderTarget(2, 2, "rgba8unorm");
