@@ -34,6 +34,8 @@ Performance (generic code, every target):
   once instead of on every access. Typed functions that read structs from `陣列` arrays (`變數 p: P = 項目[i]`) or compare
   structs with `空值` / `null` now run in the native tier. On the app-shaped probes of the benchmark project
   (`--suite app`): string-key counting 1.5x, integer-key hashes 1.4x and struct updates 1.3x faster than 0.1.9a.
+- A function that creates closures keeps the locals no nested function names in frame slots; only its captured locals
+  and parameters stay in its heap scope, so loops beside a closure run about 1.2x faster.
 
 ## 0.1.9-alpha
 
