@@ -75,8 +75,24 @@ unannotated field is also written in place (an annotated field's write still goe
 widens it). Struct type ids are program-wide and every type value of one declaration has the same fields, so collections
 and declarations that run again never invalidate a cache; another receiver (a module, null, another type) takes the
 helper, which refills it. The helper itself finds fields through a small cache by (type id, name). Field access in an
-untyped loop is three times faster. Module members (`陣列.建立`) are found through the module scope's hash index with the
-name's cached hash. Unoptimized compilation, the differential tests' reference, emits no caches (`InlineCacheTest`).
+untyped loop is three times faster. Unoptimized compilation, the differential tests' reference, emits no caches
+(`InlineCacheTest`).
+
+## Builtin names and module members
+
+A free name that no lexical scope declares and the context's builtin scope does (`雜湊` / `Hash`, `數學` / `Math`, host
+modules) is resolved once per scope epoch: `rt_load` stores the builtin binding in the site's binding cache with bit 0 of
+its address set, which every other lookup of the entry reads as "not declared" (so `Hash = 3` stays an error). Module
+members (`雜湊.取得`, `Hash.Get`) are found through a 256-entry direct-mapped cache keyed by (module scope, member name),
+valid for one scope epoch and cleared by each collection. Every declaration or deletion starts a new epoch, so a
+declaration that shadows the name, or a module that gains a member, is seen by the next access (`GenericFastPathTest`).
+
+## Remainders of run-time-typed operands
+
+`a % b` whose operand types are proven integers computes inline, as before. When either type is known only at run time
+(a struct field, an array element, a call's result), the body tests both tags for `INTEGER` and the divisor for zero and
+computes the integer remainder inline; floats, a zero divisor and non-numbers take `rt_modulo`, which computes the float
+remainder or raises the error.
 
 ## Execution fuel (`WasmFuel`)
 
@@ -118,8 +134,10 @@ A function literal whose parameters and result are all annotated (`函式(n: 整
 passed to an `陣列` parameter after a tag check, and a non-array leaves the call to the callee's generic body, which
 reports the annotation error), structs (`結構` / `struct`: a struct-typed value is a `Struct*` in an i32 local, fields
 are loaded and stored at fixed offsets with the field's annotation enforced, constructions call `rt_nativeStruct` and
-fill the fields in place, a null receiver fails like the generic runtime, and the entry adapter checks a struct
-argument's tag and shape), the conversions `整數()`,
+fill the fields in place, a null receiver fails like the generic runtime, the entry adapter checks a struct
+argument's tag and shape, a struct annotation on a value of any type (`變數 p: P = 項目[i]` with `項目: 陣列`) checks the
+tag and shape in place and leaves for the generic check at that annotation, a block start, when they differ, and a struct
+compares with null as reference 0), the conversions `整數()`,
 `浮點數()`, `雙精度()` and `長度()`, `陣列.追加` / `Array.Append` on a typed (or, in a region or clone, loose) array with an
 element of its type (widened like the generic element check; `rt_nativeArrayAppend` appends, and every array local's
 count and values are read again afterwards, also after a call to a function that appends; the entry checks that no

@@ -15,6 +15,14 @@ Build:
   ahead-of-time library is built before the executable, so a failed build no longer leaves an executable that cannot
   start.
 
+Performance (generic code, every target):
+
+- `%` of values whose types are known only when the program runs (struct fields, array elements) computes integer
+  remainders inline. Builtin names (`雜湊` / `Hash`, `數學` / `Math`, ...) and module members (`Hash.Get`) are resolved
+  once instead of on every access. Typed functions that read structs from `陣列` arrays (`變數 p: P = 項目[i]`) or compare
+  structs with `空值` / `null` now run in the native tier. On the app-shaped probes of the benchmark project
+  (`--suite app`): string-key counting 1.5x, integer-key hashes 1.4x and struct updates 1.3x faster than 0.1.9a.
+
 ## 0.1.9-alpha
 
 The first alpha of 0.1.9 (written "0.1.9a" in prose; `0.1.9-alpha` wherever a semantic version is read). A project's
