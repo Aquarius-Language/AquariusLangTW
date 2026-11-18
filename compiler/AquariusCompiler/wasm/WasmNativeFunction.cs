@@ -570,6 +570,7 @@ internal sealed partial class WasmNativeFunction
                 case IrOperation.Equal: case IrOperation.NotEqual:
                     // Structs compare by identity, like the generic runtime.
                     if (!(Numeric(Top()) && Numeric(Top(2)) || Top() == BoolType && Top(2) == BoolType || IsStructType(Top()) && IsStructType(Top(2))
+                        || IsStructType(Top()) && Top(2) == NullType || Top() == NullType && IsStructType(Top(2))
                         || Top() == StringType && Top(2) == StringType)) return Reject(pc);
                     Pop(2); stack.Add(BoolType); break;
                 case IrOperation.And: case IrOperation.Or:
@@ -604,9 +605,14 @@ internal sealed partial class WasmNativeFunction
                     if (Bitwise(((Assignment)body.Pool[operand]).Operation) && (field.Code != IntType || Top() != IntType)) return Reject(pc);
                     Pop(2); stack.Add(VoidType); break;
                 }
-                case IrOperation.CheckStruct:
-                    if (Top() != (TypeChecker.StructFlag | int.Parse(((string)body.Pool[operand]).Split('\u0001')[0]) << 6)) return Reject(pc);
+                case IrOperation.CheckStruct: {
+                    int want = TypeChecker.StructFlag | int.Parse(((string)body.Pool[operand]).Split('\u0001')[0]) << 6;
+                    // A value of any type (an element of an 陣列, an unannotated field) is checked where it is annotated, a
+                    // block start: a struct of another type or any other value continues generically there, which reports it.
+                    if (Top() == AnyValueType && Array.BinarySearch(WasmBodyEmitter.BlockStarts(body, plan), pc) >= 0) { stack[^1] = want; break; }
+                    if (Top() != want) return Reject(pc);
                     break;
+                }
                 case IrOperation.CallNamed: {
                     var names = ((string)body.Pool[operand]).Split('\u0001');
                     if (stack.Count < names.Length + 1 || stack.Contains(MixedType)) return Reject(pc);
@@ -1502,6 +1508,10 @@ internal sealed partial class WasmNativeFunction
                     if (left == StringType) {
                         Get(w, StackI(below)); Get(w, StackI(top)); Op(Call); U(w, runtime["rt_nativeTextEqual"]);
                         if (op.Code == IrOperation.NotEqual) Op(0x45);
+                    } else if (IsStructType(left) && right == NullType || left == NullType && IsStructType(right)) {
+                        // A struct reference compared with null: null is reference 0.
+                        if (IsStructType(left)) PushStack(left, below); else PushStack(right, top);
+                        Op(0x45); if (op.Code == IrOperation.NotEqual) Op(0x45);
                     } else if (left is IntType or BoolType && right is IntType or BoolType || IsStructType(left) && IsStructType(right)) {
                         PushStack(left, below); PushStack(right, top);
                         Op(op.Code switch { IrOperation.Less => (byte)0x48, IrOperation.Greater => (byte)0x4a, IrOperation.LessEqual => (byte)0x4c,
@@ -1568,6 +1578,14 @@ internal sealed partial class WasmNativeFunction
                         FloatOperation(operation, tempF, tempG); Set(w, tempF);
                         StoreField_(() => { Get(w, tempF); if (left == IntType) { Op(0xfc, 0x02); Op(0xb7); } else if (left == FloatType) RoundFloat(); });
                     }
+                    break;
+                }
+                case IrOperation.CheckStruct when TopType() == AnyValueType: {
+                    // The struct's reference, or 0 for null; any other value leaves for the generic check (see the analysis).
+                    int code = TypeChecker.StructFlag | int.Parse(((string)cur.body.Pool[operand]).Split('\u0001')[0]) << 6;
+                    StructCheck(w, () => Get(w, StackCount(top)), () => Get(w, StackI(top)), code, false);
+                    Op(0x45, If, 0x40); ToHandler(IndexSite, BlockOf(pc), stack, pc); Op(End);
+                    Get(w, StackCount(top)); I(w, NullTag); Op(0x46, If, 0x40); I(w, 0); Set(w, StackI(top)); Op(End);
                     break;
                 }
                 case IrOperation.CheckStruct: break; // The type is proven: the operand already has it.

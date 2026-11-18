@@ -468,7 +468,19 @@ static void retain_scope(Scope*s) { for(;s&&!s->captured;s=s->outer)s->captured=
 static void dispose_scope(Scope*s) { if(s&&!s->captured){release(s->bindings);release(s->index);release(s);} }
 static Value constant(Frame*f,u32 n) { return f->function->constants[n]; }
 static Text *name(Frame*f,u32 n) { return pointer(constant(f,n).ref); }
-static Binding *cached_binding(Frame*f,u32 n) { u32*c=f->binding_cache?f->binding_cache+n*2:0;if(c&&c[0]==scope_epoch&&c[1])return pointer(c[1]);Binding*b=find(f->scope,name(f,n));if(c){c[0]=scope_epoch;c[1]=address(b);}return b; }
+/* A binding cache entry is (scope_epoch, binding address) for name constant n. Every declaration and deletion starts a
+   new epoch, so an entry stays valid while no binding is added or removed anywhere. Bit 0 of the address marks a name
+   the lexical chain lacks and the context's builtin scope has (rt_load): lookups then read as "not declared". */
+static Binding *cached_binding(Frame*f,u32 n) { u32*c=f->binding_cache?f->binding_cache+n*2:0;if(c&&c[0]==scope_epoch&&c[1])return c[1]&1?0:pointer(c[1]);Binding*b=find(f->scope,name(f,n));if(c){c[0]=scope_epoch;c[1]=address(b);}return b; }
+/* Module members by (module scope, member name): a direct-mapped cache valid for one scope epoch, like binding caches
+   (binding storage only moves when a declaration or deletion starts another epoch). Collections clear it. */
+typedef struct { Scope *scope; Text *name; u32 epoch; Binding *binding; } ModuleMember;
+static ModuleMember module_members[256];
+static Binding *module_member(Scope*s,Text*t) {
+    ModuleMember*m=module_members+((address(s)^address(t)*0x9e3779b1u)>>24);
+    if(m->scope==s&&m->name==t&&m->epoch==scope_epoch)return m->binding;
+    Binding*b=find(s,t);if(b){m->scope=s;m->name=t;m->epoch=scope_epoch;m->binding=b;}return b;
+}
 /* Address of a lexical binding's value, or 0 when the scope chain has none (no failure). */
 int rt_lookup(Frame*f,int n) { Binding*b=cached_binding(f,(u32)n);return b?(int)address(&b->value):0; }
 int rt_binding(Frame*f,int n) { Binding*b=cached_binding(f,(u32)n);if(!b){named_failure(f,"Identifier not found: ",name(f,(u32)n));return 0;}return (int)address(&b->value); }
@@ -613,7 +625,8 @@ static Scope *portable_module(Text*t,const uint16_t**alias) {
     }
     return 0;
 }
-int rt_load(Frame*f,int n) { Binding*b=cached_binding(f,n);if(!b&&f->context<65536&&builtin_scopes[f->context])b=find_owned(builtin_scopes[f->context],name(f,n));if(b)push(f,b->value);else {Value v=empty;Text*t=name(f,n);int status;const uint16_t*alias=0;
+int rt_load(Frame*f,int n) { u32*c=f->binding_cache?f->binding_cache+n*2:0;if(c&&c[0]==scope_epoch&&(c[1]&1)){push(f,((Binding*)pointer(c[1]&~1u))->value);return 0;}
+    Binding*b=cached_binding(f,n);if(!b&&f->context<65536&&builtin_scopes[f->context]){b=find_owned(builtin_scopes[f->context],name(f,n));if(b&&c){c[0]=scope_epoch;c[1]=address(b)|1;}}if(b)push(f,b->value);else {Value v=empty;Text*t=name(f,n);int status;const uint16_t*alias=0;
     Scope*module=portable_module(t,&alias);
     if(module){v=value(MODULE,address(module),0);status=0;}else status=host_service(0,f->context,0,address(t),0,0,address(&v));
     if(status)named_failure(f,"Identifier not found: ",t);else {if(f->context<65536){if(!builtin_scopes[f->context]){builtin_scopes[f->context]=scope(0);builtin_contexts[builtin_context_count++]=f->context;}declare(builtin_scopes[f->context],t,v);
@@ -679,6 +692,7 @@ static Value struct_new(Frame*f,Shape*s,Value*args,u32 n,Text*names);
 static int call_closure(Frame*f,u32 base,Value callee,Value*args,int n);
 int rt_call(Frame*f,int n) {
     if(n<0||(u32)n>=f->sp){failure(f,"Invalid compiled call.");return 1;}u32 base=f->sp-n-1;Value callee=f->values[base];Value*args=f->values+base+1;
+    if(callee.tag==CLOSURE)return call_closure(f,base,callee,args,n);
     if(callee.tag==BUILTIN&&callee.ref>=THREAD_FIRST_ID&&callee.ref<THREAD_FIRST_ID+THREAD_COUNT){
         if(!thread_arguments(f,callee.ref,args,n))return 1;
         Value out=empty;int pending=host_service(4,f->context,callee.ref,0,address(args),n,address(&out));f->sp=base;
@@ -702,19 +716,25 @@ int rt_call(Frame*f,int n) {
             else{Array*y=append_array(x,args[1]);out=value(ARRAY,address(y),0);}}
         f->sp=base;push(f,out);}
     else if(callee.tag==STRUCT_TYPE){Value out=struct_new(f,pointer(callee.ref),args,(u32)n,0);f->sp=base;if(!f->execution->status)push(f,out);}
-    else if(callee.tag==CLOSURE)return call_closure(f,base,callee,args,n);
     else if(callee.tag==NATIVE){Value out=empty;int pending=host_service(1,f->context,callee.ref,0,address(args),n,address(&out));f->sp=base;if(pending==1){f->pending_base=base;f->pending_count=n+1;f->execution->status=2;}else push(f,out);}
     else named_failure(f,"Not a function: ",ascii(type_name(callee.tag)));return f->execution->status!=0;
 }
 /* A call of a closure with n arguments (the callee's slot is f->values[base]); parameters with defaults that the call
    leaves out get MISSING. args may be the caller's operands or a copy (rt_callNamed): they are copied before anything
    can collect. Returns like rt_call. */
+/* A call whose argument count differs from the callee's arity: an error, or the arguments with MISSING for each
+   left-out parameter that has a default. Out of line, so the common exact call keeps no variable-length array. */
+static __attribute__((noinline)) int call_closure_filled(Frame*f,u32 base,Value callee,Value*args,int n) {
+    Closure*c=pointer(callee.ref);Function*fn=c->program->functions+c->function;
+    if((u32)n>fn->arity||(u32)n+OPTIONAL_PARAMETERS(fn)<fn->arity){
+        Text*t=concat(ascii("Function expects "),decimal(fn->arity));t=concat(t,ascii(" arguments, got "));t=concat(t,decimal(n));fail(f,concat(t,ascii(".")));return 1;}
+    Value filled[fn->arity];
+    for(u32 i=0;i<fn->arity;i++)filled[i]=i<(u32)n?args[i]:MISSING;
+    return call_closure(f,base,callee,filled,(int)fn->arity);
+}
 static int call_closure(Frame*f,u32 base,Value callee,Value*args,int n) {
     {Closure*c=pointer(callee.ref);Function*fn=c->program->functions+c->function;
-        if(fn->arity!=(u32)n&&((u32)n>fn->arity||(u32)n+OPTIONAL_PARAMETERS(fn)<fn->arity)){
-            Text*t=concat(ascii("Function expects "),decimal(fn->arity));t=concat(t,ascii(" arguments, got "));t=concat(t,decimal(n));fail(f,concat(t,ascii(".")));return 1;}
-        Value filled[fn->arity>(u32)n?fn->arity:1];
-        if((u32)n<fn->arity){for(u32 i=0;i<fn->arity;i++)filled[i]=i<(u32)n?args[i]:MISSING;args=filled;n=(int)fn->arity;}
+        if(fn->arity!=(u32)n)return call_closure_filled(f,base,callee,args,n);
         // Closed scalar functions have no heap/capability/captured-write effects.
         // A failed fast attempt can therefore restart on the resumable path.
         // Speculation that keeps failing its argument guards (e.g. always non-numeric arguments) is skipped.
@@ -979,7 +999,7 @@ int rt_incrementMember(Frame*f,int n){Value m=pop(f);Text*t=name(f,(u32)n>>1);
     Value old=x->fields[k];if(!any_number(old)){failure(f,"Increment requires a number.");return 0;}x->fields[k]=successor(old);push(f,n&1?x->fields[k]:old);return 0;}
 int rt_member(Frame*f,int n){Value m=pop(f),out=empty;Text*t=name(f,n);
     if(m.tag==STRUCT){Struct*x=pointer(m.ref);int k=cached_field(x->shape,t);cache_site(f,(u32)n,x->shape,k);if(k<0)unknown_field(f,x->shape,t);else out=x->fields[k];push(f,out);return 0;}
-    if(m.tag==MODULE){Binding*b=find(pointer(m.ref),t);if(!b)named_failure(f,"Module member not found: ",t);else out=b->value;}else if(m.tag==NATIVE){MemberEntry*c=pending.host_era?member_entry(m.ref,address(t)):0;if(c&&c->era==pending.host_era&&c->native==m.ref&&c->name==address(t))out=c->value;else{int found=host_service(2,f->context,m.ref,address(t),0,0,address(&out));if(found!=0&&found!=2)named_failure(f,"Module member not found: ",t);else if(found==0&&c&&pending.host_era&&member_cacheable(out.tag)){c->native=m.ref;c->name=address(t);c->era=pending.host_era;c->value=out;}}}else named_failure(f,"Cannot access member of ",ascii(type_name(m.tag)));push(f,out);return 0;}
+    if(m.tag==MODULE){Binding*b=module_member(pointer(m.ref),t);if(!b)named_failure(f,"Module member not found: ",t);else out=b->value;}else if(m.tag==NATIVE){MemberEntry*c=pending.host_era?member_entry(m.ref,address(t)):0;if(c&&c->era==pending.host_era&&c->native==m.ref&&c->name==address(t))out=c->value;else{int found=host_service(2,f->context,m.ref,address(t),0,0,address(&out));if(found!=0&&found!=2)named_failure(f,"Module member not found: ",t);else if(found==0&&c&&pending.host_era&&member_cacheable(out.tag)){c->native=m.ref;c->name=address(t);c->era=pending.host_era;c->value=out;}}}else named_failure(f,"Cannot access member of ",ascii(type_name(m.tag)));push(f,out);return 0;}
 int rt_resolveMemberFunction(Frame*f,int n){Value m=pop(f);if(m.tag==NATIVE){Value out=empty;if(host_service(3,f->context,m.ref,0,0,0,address(&out))){failure(f,"Cannot access computed member of native value.");return 0;}m=out;}if(m.tag!=MODULE){failure(f,"Computed member requires a module.");return 0;}Value c=constant(f,n);f->execution->current=frame(f->execution,f,f->program,(u32)c.number,pointer(m.ref),f->context);return 0;}
 int rt_enterLoop(Frame*f,int n){invalidate_scopes();Loop*l=allocate(sizeof(Loop),LOOPS);l->previous=f->loops;l->outer=f->scope;l->base=f->sp;l->binding=n<0?0:name(f,n);f->loops=l;f->scope=scope(f->scope);return 0;}
 int rt_loopCondition(Frame*f,int n){Value v=pop(f);if(v.tag!=BOOL){failure(f,"Expected bool from for loop conditionals.");return 0;}return v.number!=0;}
@@ -992,7 +1012,7 @@ static void mark_ref(void*p){u32 addr=address(p);if(!p||addr<heap_start||addr>=h
     if(b->kind==INLINE_STORAGE){b->marked=1;b=(Block*)((char*)b-b->reserved);addr=address(b+1);}
     if(b->kind==FREE||b->marked)return;b->marked=mark_pending|1;mark_pending=addr;}
 static void mark_value(Value v){if(v.tag==NATIVE){if(v.ref<65536&&!native_live[v.ref]){native_live[v.ref]=1;marked_native_ids[marked_native_count++]=v.ref;}}else if(v.tag>=STRING&&v.tag<=MODULE||v.tag==ERROR||v.tag==STRUCT||v.tag==STRUCT_TYPE)mark_ref(pointer(v.ref));}
-u32 aqua_collect(void){memset(member_cache,0,sizeof member_cache);
+u32 aqua_collect(void){memset(member_cache,0,sizeof member_cache);memset(module_members,0,sizeof module_members);
     bytes_since_collection=0;heap_growth=0;gc_armed=0;collection_requested=0;for(Execution*e=executions;e;e=e->next)e->poll=0;
     // Marks are clear here: allocation clears them and the sweep below resets every survivor.
     for(u32 i=0;i<marked_native_count;i++)native_live[marked_native_ids[i]]=0;marked_native_count=0;mark_pending=0;

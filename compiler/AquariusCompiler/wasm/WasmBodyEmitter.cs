@@ -569,6 +569,9 @@ internal sealed class WasmBodyEmitter
         var code = body.Code; int n = code.Length;
         var leaders = new SortedSet<int> { 0, n };
         foreach (int position in WasmFuel.Checkpoints(body).Keys) leaders.Add(position);
+        // A struct annotation (CheckStruct) starts a block: native code that holds the value untyped (an element of an 陣列)
+        // checks it there and leaves for the generic check when it is not a struct of that type.
+        for (int i = 0; i < n; i++) if (code[i].Code == IrOperation.CheckStruct) leaders.Add(i);
         // A read of an untyped array a native region may speculate on (an array guess) starts a block: a read outside the
         // array leaves the region there, with its operands in the frame (WasmNativeFunction loose arrays).
         static bool GuessedArray(int guess) => (guess & 16) != 0 && (guess & 15) is >= 1 and <= 4 && guess < 32;
@@ -952,6 +955,7 @@ internal sealed class WasmBodyEmitter
             }
             KnownNumeric(op, a, b, ta, tb, comparison); return;
         }
+        if (op == IrOperation.Modulo && (ta == IntTag || ta == Unknown) && (tb == IntTag || tb == Unknown)) { DynamicIntRemainder(a, b, ta, tb, Slow); return; }
         if (op == IrOperation.Modulo || ta != Unknown && !IsNumeric(ta) || tb != Unknown && !IsNumeric(tb)) { Slow(); loc[b] = Loc.Mem; return; }
         if (ta == Unknown) NumericTagTest(T(a)); else I32(1);
         if (tb == Unknown) { NumericTagTest(T(b)); Op(0x71); }
@@ -972,6 +976,21 @@ internal sealed class WasmBodyEmitter
             DynamicArithmetic(op, x, y, T(a), () => IsInt(b, tb), N(a));
             loc[a] = Loc.Reg; return false;
         }, () => { Slow(); return false; }, b);
+    }
+    /// <summary>`a % b` where either operand's tag is known only at run time (a struct field, an index, a call's result):
+    /// two integers with a non-zero divisor compute inline; any other operands (floats, zero, non-numbers) take the
+    /// runtime, which computes the float remainder or reports the error. The result is an integer in every register
+    /// form the next instruction may read.</summary>
+    private void DynamicIntRemainder(int a, int b, int ta, int tb, Action slow)
+    {
+        void IsInt(int p, int tag) { if (tag == Unknown) { Get(T(p)); I32(IntTag); Op(0x46); } else I32(1); }
+        IsInt(a, ta); IsInt(b, tb); Op(0x71); Number(b, tb); F64(0); Op(0x62, 0x71);
+        Branch(() => {
+            Number(a, ta); ToInt(); Set(I(a)); Number(b, tb); ToInt(); Set(I(b));
+            IntRemainder(I(a), I(b)); Set(I(a));
+            Get(I(a)); ToDouble(); Set(N(a)); I32(IntTag); Set(T(a));
+            loc[a] = Loc.Reg; return false;
+        }, () => { slow(); return false; }, b);
     }
     /// <summary>Proven 長整數 / long arithmetic, comparisons and bitwise operators of a long with an int or long, inline
     /// on i64 values: a long's bits live in its f64 register (reinterpreted), an int sign-extends. Division, remainder and
