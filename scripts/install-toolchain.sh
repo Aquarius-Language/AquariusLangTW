@@ -7,6 +7,8 @@
 set -euo pipefail
 repository=$(cd "$(dirname "$0")/.." && pwd)
 pins="$repository/scripts/toolchain.json"
+# The library SDK: runtime/sdk in the repository, sdk/ in a distribution (dist/aqua).
+sdk="$repository/runtime/sdk"; [ -d "$sdk" ] || sdk="$repository/sdk"
 case "$(uname -s)-$(uname -m)" in
     Linux-x86_64) platform=linux-x64 ;;
     Darwin-arm64) platform=macos-arm64 ;;
@@ -53,7 +55,7 @@ wabt="$toolchains/$(pin wabt.directory)"
 if [ ! -d "$wabt/bin" ]; then
     install_archive "$(pin wabt.source.url)" "$(pin wabt.source.sha256)" "$toolchains/$(pin wabt.source.directory)"
     "$cmake" -DSOURCE="$toolchains/$(pin wabt.source.directory)" -DDESTINATION="$wabt" -DNINJA="$toolchains/$(pin ninja.directory)/ninja" \
-        -DTOOLCHAIN="$repository/runtime/sdk/cmake/toolchains/$platform.cmake" -P "$repository/scripts/build-wabt.cmake"
+        -DTOOLCHAIN="$sdk/cmake/toolchains/$platform.cmake" -P "$repository/scripts/build-wabt.cmake"
     rm -rf "$toolchains/$(pin wabt.source.directory)"
 fi
 for target in ${targets//,/ }; do

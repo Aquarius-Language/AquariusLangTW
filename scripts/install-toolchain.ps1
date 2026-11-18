@@ -45,7 +45,7 @@ function Install-Archive([string]$Url, [string]$Sha256, [string]$Destination) {
     try {
         # .NET reads .zip on every host (tar only does where it is bsdtar), far faster than Expand-Archive.
         if ($archive.EndsWith('.zip')) { [IO.Compression.ZipFile]::ExtractToDirectory($archive, $staging) }
-        else { & tar -xf $archive -C $staging; if ($LASTEXITCODE -ne 0) { throw "Could not unpack $archive" } }
+        else { & $AquaToolchain.Tar -xf $archive -C $staging; if ($LASTEXITCODE -ne 0) { throw "Could not unpack $archive" } }
         $top = @(Get-ChildItem -LiteralPath $staging)
         $source = if ($top.Count -eq 1 -and $top[0].PSIsContainer) { $top[0].FullName } else { $staging }
         New-Item -ItemType Directory -Path (Split-Path $Destination) -Force | Out-Null
@@ -77,7 +77,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $AquaToolchain.Wabt 'bin'))) {
     $wabtSource = Join-Path $toolchains $AquaPins.wabt.source.directory
     Install-Archive $AquaPins.wabt.source.url $AquaPins.wabt.source.sha256 $wabtSource
     & $AquaToolchain.CMake "-DSOURCE=$wabtSource" "-DDESTINATION=$($AquaToolchain.Wabt)" "-DNINJA=$($AquaToolchain.Ninja)" `
-        "-DTOOLCHAIN=$(Join-Path $AquaToolchain.Repository "runtime/sdk/cmake/toolchains/$($AquaToolchain.Platform).cmake")" -P (Join-Path $PSScriptRoot 'build-wabt.cmake')
+        "-DTOOLCHAIN=$(Join-Path $AquaToolchain.Sdk "cmake/toolchains/$($AquaToolchain.Platform).cmake")" -P (Join-Path $PSScriptRoot 'build-wabt.cmake')
     if ($LASTEXITCODE -ne 0) { throw 'Building wasm2c failed.' }
     Remove-Item -LiteralPath $wabtSource -Recurse -Force
 }
@@ -111,8 +111,8 @@ if ($Tools -contains 'rust' -and -not (Test-Path -LiteralPath (Join-Path $AquaTo
         New-Item -ItemType Directory -Path $staging | Out-Null
         $patterns = if ($part.File -like 'rust-std-*') { @('*/rust-std-*') } else { @('*/rustc/*', '*/cargo/*', '*/rust-std-*') }
         # bsdtar (Windows, macOS) selects members with --include; GNU tar takes wildcard patterns.
-        if ($aquaWindows) { & tar -xf $archive -C $staging ($patterns | ForEach-Object { '--include', $_ }) }
-        else { & tar -xf $archive -C $staging --wildcards @patterns }
+        if ($aquaWindows) { & $AquaToolchain.Tar -xf $archive -C $staging ($patterns | ForEach-Object { '--include', $_ }) }
+        else { & $AquaToolchain.Tar -xf $archive -C $staging --wildcards @patterns }
         if ($LASTEXITCODE -ne 0) { throw "Could not unpack $archive" }
         foreach ($component in Get-ChildItem -LiteralPath (Get-ChildItem -LiteralPath $staging -Directory)[0].FullName -Directory) {
             foreach ($file in Get-ChildItem -LiteralPath $component.FullName -Recurse -File) {

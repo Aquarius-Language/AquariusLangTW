@@ -17,8 +17,13 @@ $aquaPlatform = if ($aquaWindows) { if ($aquaArchitecture -eq 'X64') { 'windows-
 if (-not $aquaPlatform) { throw "The pinned LLVM toolchain is published for Windows x64, Linux x64 and macOS arm64, not this host ($aquaArchitecture)." }
 $aquaNative = if ($env:AQUARIUS_NATIVE_BUILD) { $env:AQUARIUS_NATIVE_BUILD } else { Join-Path $aquaRepository '.native-build' }
 $aquaToolchains = Join-Path $aquaNative 'toolchains'
+# The library SDK (CMake toolchain files, headers): runtime/sdk in the repository, sdk/ in a distribution (dist/aqua).
+$aquaSdk = Join-Path $aquaRepository 'runtime/sdk'
+if (-not (Test-Path -LiteralPath $aquaSdk)) { $aquaSdk = Join-Path $aquaRepository 'sdk' }
 $aquaLlvm = if ($env:AQUARIUS_LLVM) { $env:AQUARIUS_LLVM } else { Join-Path $aquaToolchains $AquaPins.llvm.directory.Replace('{platform}', $aquaPlatform) }
 $aquaExe = if ($aquaWindows) { '.exe' } else { '' }
+# Windows ships bsdtar in System32; a GNU tar earlier on PATH (Git Bash) reads "C:" as a remote host.
+$aquaTar = if ($aquaWindows) { Join-Path $env:SystemRoot "System32/tar.exe" } else { "tar" }
 # The Android SDK: ANDROID_HOME, else where Android Studio installs it on this host.
 $aquaAndroidSdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME }
     elseif ($aquaWindows) { Join-Path $env:LOCALAPPDATA 'Android/Sdk' }
@@ -28,6 +33,7 @@ $AquaToolchain = [pscustomobject]@{
     Version = $AquaPins.llvm.version
     Platform = $aquaPlatform
     Repository = $aquaRepository
+    Sdk = $aquaSdk
     Native = $aquaNative
     Toolchains = $aquaToolchains
     Sdks = Join-Path $aquaNative 'sdk'
@@ -45,6 +51,7 @@ $AquaToolchain = [pscustomobject]@{
     Kotlin = Join-Path $aquaToolchains $AquaPins.kotlin.directory
     # Suffixes of this host's programs and of the Android build-tools' wrapper scripts (apksigner.bat on Windows).
     Exe = $aquaExe
+    Tar = $aquaTar
     Script = if ($aquaWindows) { '.bat' } else { '' }
     AndroidSdk = $aquaAndroidSdk
     # The PowerShell running this script, for scripts that start another one (powershell.exe or pwsh).

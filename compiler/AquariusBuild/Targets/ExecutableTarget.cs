@@ -59,6 +59,8 @@ public sealed class ExecutableTarget(string name, string runtimeTarget) : IWasmB
         if (output.Equals(template, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("The output must not replace the runtime pack's launcher.");
 
         if (MacOS) { BuildApp(request, output, entry, template, pack, optimize, libraries); return; }
+        // The ahead-of-time library first: a failed --optimize build leaves no executable that cannot start without it.
+        if (optimize) AheadOfTime.BuildLibrary(request.Input, output, runtimeTarget, pack);
         Output.ReplaceFile(output, stage => {
             using var stream = new FileStream(stage, FileMode.CreateNew, FileAccess.ReadWrite);
             using (var launcher = File.OpenRead(template)) using (var wasm = File.OpenRead(request.Input)) ExecutableBundle.Write(launcher, wasm, stream, entry);
@@ -69,8 +71,6 @@ public sealed class ExecutableTarget(string name, string runtimeTarget) : IWasmB
                 File.SetUnixFileMode(stage, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
                     UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
         });
-
-        if (optimize) AheadOfTime.BuildLibrary(request.Input, output, runtimeTarget, pack);
 
         string directory = Path.GetDirectoryName(output)!;
         CopyPack(pack, directory, directory, libraries);

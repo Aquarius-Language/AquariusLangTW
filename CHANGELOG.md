@@ -3,6 +3,18 @@
 One version covers the language, the compiler, the CLI, the language server and the VS Code extension; see
 [versioning](docs/versioning.md).
 
+## Unreleased
+
+Performance round (see the plan in reports/drastic-perf-2026-11.md):
+
+Build:
+
+- `aqua build --optimize` works from the released package: the toolchain installer finds the CMake toolchain files in
+  the package's `sdk/` (it looked for the repository's `runtime/sdk/`), and on Windows it unpacks archives with the
+  system's `tar.exe` (a GNU `tar` earlier on `PATH`, such as Git Bash's, read `C:` as a remote host). The
+  ahead-of-time library is built before the executable, so a failed build no longer leaves an executable that cannot
+  start.
+
 ## 0.1.9-alpha
 
 The first alpha of 0.1.9 (written "0.1.9a" in prose; `0.1.9-alpha` wherever a semantic version is read). A project's
