@@ -28,6 +28,19 @@ public class GenericFastPathTest
         "var f = function() { var h = {}; var keys = [\"a\", \"b\", \"c\"]; for (var i = 0; i < 30; i++) { var k = keys[i % 3]; h[k] = Hash.Get(h, k, 0) + 1; } return [h[\"a\"], h[\"b\"], len(h)]; }; f();",
     ];
 
+    private static readonly string[] Captures = [
+        // A function scope with closures: uncaptured locals in slots, captured ones (and parameters) in its heap scope.
+        "var run = function(n) { var data = Array.Make(n, 1); var hits = 0; var bump = function(k) { hits = hits + k; }; var sum = 0; " +
+        "for (var i = 0; i < n; i++) { sum = sum + data[i] * 2; if (i % 10 == 0) { bump(1); } } return [sum, hits]; }; run(100);",
+        "var outer = \"outer\"; var f = function() { var g = function() { return 1; }; var a = outer; var outer = \"inner\"; return [a, outer, g()]; }; f();",
+        "var f = function() { var g = function() { return 1; }; return early; var early = 2; }; f();",
+        "var f = function() { var x = 1; var read = function() { return x; }; var y = 10; y = y + 1; x = y; return [read(), y]; }; f();",
+        "var f = function(p, q) { var get = function() { return p; }; var q = q + 1; p = 7; return [get(), q]; }; f(1, 2);",
+        "var f = function() { var a = 1; var b = 2; var g = function() { var h = function() { return a; }; return h(); }; b = b + a; return [g(), b]; }; f();",
+        "var f = function() { var list = []; for (var i = 0; i < 3; i++) { var k = i * 10; Array.Append(list, function() { return k; }); } var t = 0; for (var j = 0; j < 3; j++) { t += list[j](); } return t; }; f();",
+        "var f = function() { var s = \"\"; var size = function() { return len(s); }; for (var i = 0; i < 50; i++) { s = s + \"ab\"; } var local = s + \"!\"; return [size(), len(local)]; }; f();",
+    ];
+
     private static readonly string[] Structs = [
         // Typed code reading structs from an untyped array, comparing them with null, past the end (null) and a wrong type.
         "struct P { x: int; v: int } var sum = function(items: array, count: int): int { var t: int = 0; for (var i: int = 0; i < count; i++) { var p: P = items[i]; if (p != null) { t = t + p.x * p.v; } } return t; }; " +
@@ -53,6 +66,20 @@ public class GenericFastPathTest
         Assert.Equal("[3, 9]", results[1].Text);
         Assert.Contains("Identifier not found", results[2].Message);
         Assert.Equal("[10, 10, 3]", results[4].Text);
+    }
+
+    [RuntimeFact]
+    public void FunctionsWithClosuresKeepUncapturedLocalsInSlots()
+    {
+        var results = EmitterTiers.AssertSame(Captures);
+        Assert.Equal("[200, 10]", results[0].Text);
+        Assert.Equal("[outer, inner, 1]", results[1].Text);
+        Assert.Contains("Identifier not found: early", results[2].Message);
+        Assert.Equal("[11, 11]", results[3].Text);
+        Assert.Equal("[7, 3]", results[4].Text);
+        Assert.Equal("[1, 3]", results[5].Text);
+        Assert.Equal("30", results[6].Text);
+        Assert.Equal("[100, 101]", results[7].Text);
     }
 
     [RuntimeFact]

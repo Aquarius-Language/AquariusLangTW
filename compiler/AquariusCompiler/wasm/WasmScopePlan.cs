@@ -12,6 +12,10 @@ namespace AquariusLang.Wasm;
 /// private frame slots instead of a heap scope ("promoted" scopes). Scopes that contain closures keep
 /// the dynamic representation. Promotion is upward closed: every scope nested in a promoted scope is
 /// promoted, so the runtime scope chain always holds exactly the dynamic ancestors.
+/// A function whose own scope creates closures captures variables, not the scope: its locals that no nested function
+/// names (<see cref="CapturedNames"/>) still get frame slots, and only the captured ones (with the parameters, which
+/// the runtime declares) live in its heap scope. Loop scopes with closures stay wholly dynamic, since every iteration
+/// starts a fresh heap scope there.
 /// The plan also records static operand depths and a forward dataflow of known value tags and
 /// definite declaration states that the emitter uses to remove redundant guards.
 /// </summary>
@@ -65,6 +69,25 @@ internal sealed class WasmScopePlan
         Accesses = accesses; DeclareSlot = declareSlot; SlotScope = slotScope;
     }
 
+    /// <summary>Every name a function nested in the body mentions (loads, assignments, declarations, at any depth, and in
+    /// computed member bodies): the body's variables such a function may capture. Over-approximate by design.</summary>
+    internal static HashSet<string> CapturedNames(LoweredProgram body)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        void Mention(LoweredProgram nested) {
+            foreach (var op in nested.Code) {
+                if (NameOf(nested, op) is string name) names.Add(name);
+                if (op.Code == IrOperation.Closure && nested.Pool[op.Operand] is FunctionCode inner) Mention(inner.BodyCode);
+                if (op.Code == IrOperation.ResolveMemberFunction && nested.Pool[op.Operand] is LoweredProgram computed) Mention(computed);
+            }
+        }
+        foreach (var op in body.Code) {
+            if (op.Code == IrOperation.Closure && body.Pool[op.Operand] is FunctionCode function) Mention(function.BodyCode);
+            if (op.Code == IrOperation.ResolveMemberFunction && body.Pool[op.Operand] is LoweredProgram computed) Mention(computed);
+        }
+        return names;
+    }
+
     internal static string? NameOf(LoweredProgram body, Instruction op) => op.Code switch {
         IrOperation.Load or IrOperation.Assign or IrOperation.IncrementPrefix or IrOperation.IncrementPostfix or IrOperation.Declare => (string)body.Pool[op.Operand],
         IrOperation.CompoundAssign => ((Assignment)body.Pool[op.Operand]).Name,
@@ -99,6 +122,9 @@ internal sealed class WasmScopePlan
         bool distinct = parameters == null || parameters.Distinct(StringComparer.Ordinal).Count() == parameters.Length;
         for (int s = 0; s < scopes.Count; s++)
             scopes[s].Promoted = promote && !scopes[s].HasClosure && (s != 0 || parameters != null && distinct);
+        // A function scope with closures keeps only its captured locals dynamic (a module's top level is all dynamic:
+        // importers and hosts read its bindings by name).
+        var captured = promote && parameters != null && !scopes[0].Promoted ? CapturedNames(body) : null;
         // Only the innermost scopes can be promoted: verify upward closure explicitly.
         for (int s = 1; s < scopes.Count; s++)
             if (scopes[scopes[s].Parent].Promoted && !scopes[s].Promoted) { rejection = "Promotion must be upward closed."; return null; }
@@ -112,9 +138,12 @@ internal sealed class WasmScopePlan
         bool promotedFunction = scopes[0].Promoted;
         if (promotedFunction) foreach (var p in parameters!) AddSlot(0, p);
         var declareSlot = Enumerable.Repeat(-1, code.Length).ToArray();
-        for (int i = 0; i < code.Length; i++)
-            if (code[i].Code == IrOperation.Declare && scopes[scopeAt[i]].Promoted)
-                declareSlot[i] = AddSlot(scopeAt[i], (string)body.Pool[code[i].Operand]);
+        for (int i = 0; i < code.Length; i++) {
+            if (code[i].Code != IrOperation.Declare) continue;
+            string declared = (string)body.Pool[code[i].Operand];
+            if (scopes[scopeAt[i]].Promoted || scopeAt[i] == 0 && captured != null && !captured.Contains(declared) && !parameters!.Contains(declared))
+                declareSlot[i] = AddSlot(scopeAt[i], declared);
+        }
         foreach (var scope in scopes)
             if (scope.Promoted && scope.LoopName != null && !scope.Slots.ContainsKey(scope.LoopName))
                 { rejection = "A promoted loop binding must be declared in its loop scope."; return null; }
@@ -138,15 +167,18 @@ internal sealed class WasmScopePlan
             if (name == null) continue;
             int current = scopeAt[i];
             if (op.Code == IrOperation.Declare) {
-                if (!scopes[current].Promoted) { var order = Order(current); if (!order.ContainsKey(name)) order.Add(name, order.Count); }
+                if (declareSlot[i] < 0) { var order = Order(current); if (!order.ContainsKey(name)) order.Add(name, order.Count); }
                 continue;
             }
-            var slots = new List<int>(); int s = current;
-            for (; s >= 0 && scopes[s].Promoted; s = scopes[s].Parent)
-                if (scopes[s].Slots.TryGetValue(name, out int slot)) slots.Add(slot);
+            // Slot candidates from the innermost scope outwards (promoted scopes, and the uncaptured locals of a function
+            // scope with closures), then the first dynamic scope that declares the name, counted in runtime scopes.
+            var slots = new List<int>();
             WasmBindingSlots.Candidate? dynamic = null; int depth = 0;
-            for (; s >= 0; s = scopes[s].Parent, depth++) {
-                if (Order(s).TryGetValue(name, out int slot)) { dynamic = new(slot, depth); break; }
+            for (int s = current; s >= 0; s = scopes[s].Parent) {
+                if (scopes[s].Slots.TryGetValue(name, out int slot)) slots.Add(slot);
+                if (scopes[s].Promoted) continue;
+                if (Order(s).TryGetValue(name, out int dynamicSlot)) { dynamic = new(dynamicSlot, depth); break; }
+                depth++;
             }
             accesses[i] = new(slots.ToArray(), dynamic, true);
         }

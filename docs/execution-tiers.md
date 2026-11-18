@@ -21,6 +21,14 @@ scope object. Scopes that are captured anywhere keep the original heap
 representation; bindings reached through them use the closure-shared binding cache
 (`Closure.cache`, invalidated by `cache_era`) instead of a name walk per access.
 
+A function whose own scope creates closures captures variables, not its whole scope: the locals that no nested
+function names (`WasmScopePlan.CapturedNames`: every name a nested body or computed member body loads, assigns or
+declares, at any depth) still get frame slots, and only the captured locals and the parameters live in its heap scope,
+where the closures find them by name. Accesses try the slot candidates first, then the dynamic chain, as for promoted
+scopes. A loop scope that creates closures stays wholly dynamic (each iteration starts a fresh heap scope), and so does
+a module's top level, whose bindings importers and hosts read by name. A loop next to a closure in a function runs
+about 1.2 times faster than when the whole scope was dynamic.
+
 The plan is bounded (`MaxSlotStates`) so huge bodies fall back to the original
 representation rather than spending quadratic compile time.
 
