@@ -839,7 +839,7 @@ internal sealed class WasmBodyEmitter
             }
             case IrOperation.CheckType: CheckType(n, d); return false;
             case IrOperation.Member: if (inlineCaches) StructField(n, d); else Helper("member", n, d, 1); return false;
-            case IrOperation.MemberFunction: Helper("member", n, d, 1); return false;
+            case IrOperation.MemberFunction: if (inlineCaches) ModuleMember(n, d); else Helper("member", n, d, 1); return false;
             case IrOperation.EnterLoop: {
                 int child = plan.ScopeAt[pc + 1];
                 if (!plan.Scopes[child].Promoted) { Helper("enterLoop", n, d, 0); return false; }
@@ -1228,6 +1228,23 @@ internal sealed class WasmBodyEmitter
         if (tm != Unknown && tm != StructTag) { Slow(); return; }
         CachedStructTest(m, tm, n);
         Branch(() => { CachedFieldAddress(m, n); LoadValue(m, B, 0, Unknown); loc[m] = Loc.Reg; return false; }, () => { Slow(); return false; }, d);
+    }
+    /// <summary>A member function of a portable module (陣列, 雜湊, 字串, ...) read through the site's cache: rt_member keeps
+    /// the module and the member's binding index in the name constant's number when the receiver is a portable module,
+    /// whose bindings never move or change, so a call of the same module's member reads the binding in place. Any other
+    /// receiver, and a miss, takes the helper.</summary>
+    private void ModuleMember(int n, int d)
+    {
+        int m = d - 1, tm = Tags(pc)[m];
+        Ensure(m, tm);
+        void Slow() { Helper("member", n, d, 1); LoadValue(m, F, StackOffset(m), Unknown); loc[m] = Loc.Both; }
+        if (tm != Unknown && tm != ModuleTag) { Slow(); return; }
+        if (tm == Unknown) { Get(T(m)); I32(ModuleTag); Op(0x46); } else I32(1);
+        If(0x7f); Get(R(m)); I32(FieldCache(n)); LoadI32(0); Op(0x46); Else(); I32(0); End();
+        Branch(() => {
+            Get(R(m)); LoadI32(ScopeBindings); I32(FieldCacheIndex(n)); LoadI32(0); I32(BindingSize); Op(0x6c); Op(0x6a); I32(BindingValue); Op(0x6a); Set(B);
+            LoadValue(m, B, 0, Unknown); loc[m] = Loc.Reg; return false;
+        }, () => { Slow(); return false; }, d);
     }
     private void SetStructField(int n, int d)
     {

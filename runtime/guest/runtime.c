@@ -176,6 +176,9 @@ static inline __attribute__((always_inline)) void *allocate(u32 n,u32 kind) {
     // Compiled checkpoints poll Execution.poll instead of calling into the runtime every block.
     if(bytes_since_collection>=gc_threshold)arm_collection();
     if(free_mask>>bucket&1){Block*b=pop_free(bucket);b->reserved=0;b->kind=kind;b->marked=0;initialize_allocation(b+1,b->size,kind);return b+1;}
+    // After a collection, the free run being carved is a nursery: requests take its front with no list operations.
+    if(carving&&carving->size>=n+sizeof(Block)+16){Block*b=carving;Block*r=(Block*)((char*)(b+1)+n);r->size=b->size-n-sizeof(Block);r->reserved=0;r->kind=FREE;r->marked=0;carving=r;
+        b->size=n;b->reserved=0;b->kind=kind;b->marked=0;initialize_allocation(b+1,n,kind);return b+1;}
     // Bump directly while no free run could serve the request and the heap has room.
     if(!carving&&!(free_mask>>bucket)){u32 end=heap_end+sizeof(Block)+n;
         if(end+sizeof(Block)<=heap_limit&&n<=HEAP_LIMIT-heap_end-sizeof(Block)){if(end>heap_high){heap_growth+=end-(heap_high>heap_end?heap_high:heap_end);heap_high=end;if(heap_growth/2>=gc_threshold)arm_collection();}
@@ -1022,7 +1025,10 @@ int rt_incrementMember(Frame*f,int n){Value m=pop(f);Text*t=name(f,(u32)n>>1);
     Value old=x->fields[k];if(!any_number(old)){failure(f,"Increment requires a number.");return 0;}x->fields[k]=successor(old);push(f,n&1?x->fields[k]:old);return 0;}
 int rt_member(Frame*f,int n){Value m=pop(f),out=empty;Text*t=name(f,n);
     if(m.tag==STRUCT){Struct*x=pointer(m.ref);int k=cached_field(x->shape,t);cache_site(f,(u32)n,x->shape,k);if(k<0)unknown_field(f,x->shape,t);else out=x->fields[k];push(f,out);return 0;}
-    if(m.tag==MODULE){Binding*b=module_member(pointer(m.ref),t);if(!b)named_failure(f,"Module member not found: ",t);else out=b->value;}else if(m.tag==NATIVE){MemberEntry*c=pending.host_era?member_entry(m.ref,address(t)):0;if(c&&c->era==pending.host_era&&c->native==m.ref&&c->name==address(t))out=c->value;else{int found=host_service(2,f->context,m.ref,address(t),0,0,address(&out));if(found!=0&&found!=2)named_failure(f,"Module member not found: ",t);else if(found==0&&c&&pending.host_era&&member_cacheable(out.tag)){c->native=m.ref;c->name=address(t);c->era=pending.host_era;c->value=out;}}}else named_failure(f,"Cannot access member of ",ascii(type_name(m.tag)));push(f,out);return 0;}
+    if(m.tag==MODULE){Scope*s=pointer(m.ref);Binding*b=module_member(s,t);if(!b)named_failure(f,"Module member not found: ",t);else{out=b->value;
+            /* A portable module's bindings never move or change: the site's cache (the name constant's number, as for struct
+               fields) keeps the module and the binding's index, which compiled code reads directly (WasmBodyEmitter.ModuleMember). */
+            for(u32 i=0;i<5;i++)if(portable_modules[i]==s){u32*c=(u32*)&f->function->constants[n].number;c[0]=m.ref;c[1]=(u32)(b-s->bindings);break;}}}else if(m.tag==NATIVE){MemberEntry*c=pending.host_era?member_entry(m.ref,address(t)):0;if(c&&c->era==pending.host_era&&c->native==m.ref&&c->name==address(t))out=c->value;else{int found=host_service(2,f->context,m.ref,address(t),0,0,address(&out));if(found!=0&&found!=2)named_failure(f,"Module member not found: ",t);else if(found==0&&c&&pending.host_era&&member_cacheable(out.tag)){c->native=m.ref;c->name=address(t);c->era=pending.host_era;c->value=out;}}}else named_failure(f,"Cannot access member of ",ascii(type_name(m.tag)));push(f,out);return 0;}
 int rt_resolveMemberFunction(Frame*f,int n){Value m=pop(f);if(m.tag==NATIVE){Value out=empty;if(host_service(3,f->context,m.ref,0,0,0,address(&out))){failure(f,"Cannot access computed member of native value.");return 0;}m=out;}if(m.tag!=MODULE){failure(f,"Computed member requires a module.");return 0;}Value c=constant(f,n);f->execution->current=frame(f->execution,f,f->program,(u32)c.number,pointer(m.ref),f->context);return 0;}
 int rt_enterLoop(Frame*f,int n){invalidate_scopes();Loop*l=allocate(sizeof(Loop),LOOPS);l->previous=f->loops;l->outer=f->scope;l->base=f->sp;l->binding=n<0?0:name(f,n);f->loops=l;f->scope=scope(f->scope);return 0;}
 int rt_loopCondition(Frame*f,int n){Value v=pop(f);if(v.tag!=BOOL){failure(f,"Expected bool from for loop conditionals.");return 0;}return v.number!=0;}

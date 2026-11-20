@@ -40,6 +40,9 @@ Performance (generic code, every target):
   `Hash`, `字串` / `String` and `陣列` / `Array` members: those operations run the generic code's own helper from native
   code (same results and error messages). A typed loop over structs in an untyped array runs about 6x faster. The
   members of those modules are listed once, in `runtime/guest/modules.def`, which the runtime and the compiler read.
+- Calls of portable module members in untyped code (`雜湊.取得(...)`) read the member through a cache at the call site,
+  and allocation right after a collection carves the free run without leaving the inline path (string-key counting
+  about 10% and binary trees about 5 to 10% faster).
 
 ## 0.1.9-alpha
 

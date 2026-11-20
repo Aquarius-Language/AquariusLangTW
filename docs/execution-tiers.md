@@ -92,7 +92,9 @@ A free name that no lexical scope declares and the context's builtin scope does 
 modules) is resolved once per scope epoch: `rt_load` stores the builtin binding in the site's binding cache with bit 0 of
 its address set, which every other lookup of the entry reads as "not declared" (so `Hash = 3` stays an error). Module
 members (`雜湊.取得`, `Hash.Get`) are found through a 256-entry direct-mapped cache keyed by (module scope, member name),
-valid for one scope epoch and cleared by each collection. Every declaration or deletion starts a new epoch, so a
+valid for one scope epoch and cleared by each collection. A member function of a portable module (`雜湊.取得(...)`) is
+also cached at its site, like a struct field: `rt_member` keeps the module and the member's binding index in the name
+constant's number, since a portable module's bindings never move or change, and compiled code reads the binding in place. Every declaration or deletion starts a new epoch, so a
 declaration that shadows the name, or a module that gains a member, is seen by the next access (`GenericFastPathTest`).
 
 ## Remainders of run-time-typed operands
@@ -346,7 +348,8 @@ The sweep is a single pass by address that clears marks,
 coalesces adjacent free blocks into runs, files each run in its size class (a bitmask finds
 non-empty classes) and returns a trailing run to the bump pointer. An allocation that misses
 its exact class carves the smallest larger class's run sequentially before growing the heap (the
-largest run would be split by small survivors, and large requests would then grow the heap). A
+largest run would be split by small survivors, and large requests would then grow the heap); the run being carved serves
+requests on the inline allocation path, like a bump nursery. A
 collection is due when net allocation (explicit releases subtract) or heap growth (they do not)
 reaches the threshold `max(8 MB, min(live bytes, (2 GiB - live bytes - foreign bytes) / 4))`, where
 foreign bytes are the host's reservations and, on the web, libc's pages. When the heap cannot grow,

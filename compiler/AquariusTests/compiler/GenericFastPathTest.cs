@@ -26,6 +26,10 @@ public class GenericFastPathTest
         // Members of one module object and of another with the same member names.
         "var f = function() { var s = 0; for (var i = 0; i < 4; i++) { s += Array.Len([i, i]) + Hash.Len({\"k\": i}); } return s; }; f();",
         "var f = function() { var h = {}; var keys = [\"a\", \"b\", \"c\"]; for (var i = 0; i < 30; i++) { var k = keys[i % 3]; h[k] = Hash.Get(h, k, 0) + 1; } return [h[\"a\"], h[\"b\"], len(h)]; }; f();",
+        // One member call site that sees a portable module, then a struct, then another portable module (its cache misses).
+        "struct M { Get } var call = function(m) { var t = 0; for (var i = 0; i < 3; i++) { t = t * 10 + m.Get({\"a\": 1}, \"a\", 0); } return t; }; " +
+        "[call(Hash), call(M(function(h, k, d) { return 9; })), call(Hash)];",
+        "var call = function(m, x) { return m.Len(x); }; [call(Array, [1, 2, 3]), call(String, \"abcd\"), call(Hash, {\"k\": 1})];",
     ];
 
     private static readonly string[] Captures = [
@@ -66,6 +70,7 @@ public class GenericFastPathTest
         Assert.Equal("[3, 9]", results[1].Text);
         Assert.Contains("Identifier not found", results[2].Message);
         Assert.Equal("[10, 10, 3]", results[4].Text);
+        Assert.Equal("[111, 999, 111]", results[5].Text);
     }
 
     [RuntimeFact]
