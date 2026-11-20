@@ -105,6 +105,79 @@ App-suite scores (Node = 100): untyped 11.0 → 14.2 standard, 9.8 → 11.1 warm
 typed 66.5 standard; 43.9 and 57.5 warmed. Results: `AquariusLang_PerformanceBenchmark/results/20261118-140201-290329`
 and `results/app/20261118-140948-930889`.
 
+## Round B: per-operation fallback in the native tier
+
+The native tier used to reject a whole typed function (or loop region) at the first operation it had no code for. Now
+an operation on values native code holds runs the helper the generic body would call (`rt_index`, `rt_writeIndex`,
+`rt_hash`, `rt_checkType`, `rt_member`, `rt_add`, ..., and `rt_call` of a portable module member) on the runtime's
+scratch frame (`rt_nativeScratch`): the operands are written there as generic values, the helper's error (with its own
+message) leaves through the native error handler, and the result is a value of any type, which may now live in slots
+too. Integer arithmetic and comparisons, numeric comparisons, an annotation check the value already passes and a hash
+read (`rt_nativeHashFind`) skip the helper. Only helpers that never call Aquarius code, suspend or collect run this way,
+so semantics and errors stay those of the generic code (`NativeFallbackTest` compares both tiers, also under any fuel
+quantum).
+
+To call `雜湊` / `Hash`, `字串` / `String` and `陣列` / `Array` members by builtin id, their names and arities moved into
+one table, `runtime/guest/modules.def` (X-macros, like `layout.def`): the guest runtime builds its tables from it (the
+rebuilt `runtime.wasm` was byte-identical) and the compiler reads it (`PortableModules`).
+
+Typed struct updates (`struct_update`, typed) went from 80 to 13.5 ms, now native end to end. Typed integer-key hashes
+also run natively: without the inline paths they were slower than the generic code (102 against 69 ms); with them they
+are about 10% faster. Typed
+functions still leave the native tier for: returning a value of any type, `null` in an array literal, typed string arrays
+(`字串[]`), and closures.
+
+## Round C: allocation and hashes
+
+Profiles: binary trees spends 42% of its time in `aqua_collect` (each collection marks the whole live tree), and
+integer-key hash reads are memory-bound (two cache misses per lookup: the index slot, then the pair, whose layout hosts
+read directly). What changed:
+
+- A member function of a portable module (`雜湊.取得(...)`) in generic code is cached at its site like a struct field
+  (the module and the binding index, valid because portable modules never change): string-key counting about 10% faster.
+- After a collection, the free run being carved serves requests on the inline allocation path (a bump nursery without
+  the out-of-line call): binary trees about 5 to 10% faster.
+- Measured and not kept: letting garbage grow to twice the live size before a collection (no gain at the benchmark
+  sizes, where the 8 MB floor decides).
+
+Not done: a generational collector. Minor collections need a write barrier on every store of a reference into an older
+object, in the generic emitter, the native tier, the JIT stencils, the AOT path and every host write (arrays and hashes
+hosts mirror), which is a project of its own with the full target matrix.
+
+A regression found by the benchmark run and fixed before the merge: allowing the fallback (and values of any type in
+slots) in speculative clones of untyped functions let a clone displace their loop regions and JIT variants, which made
+untyped sieve twice as slow. The fallback is now for fully typed functions only; every untyped benchmark compiles to the
+same tiers as 0.1.9a (checked with `AQUARIUS_WASM_TIER_DIAGNOSTICS`).
+
+## Results after rounds B and C
+
+`--profile large`, 5 repetitions (`results/20261120-174343-993405`, `results/app/20261120-175000-370526`):
+
+| Suite, score | 0.1.9a | after round A | after rounds B and C |
+| --- | ---: | ---: | ---: |
+| App (Node = 100), typed, standard / warmed | 10.6 / 9.8 | 12.8 / 9.6 | 18.8 / 13.9 |
+| App (Node = 100), untyped, standard / warmed | 11.0 / 9.8 | 14.2 / 11.1 | 14.3 / 11.1 |
+| Classic (C# = 100), typed, standard / warmed | 63.5 / 54.7 | 66.5 / 57.5 | 66.3 / 56.8 |
+| Classic (C# = 100), untyped, standard / warmed | 45.2 / 41.0 | 49.2 / 43.9 | 50.6 / 45.2 |
+
+Typed struct updates (warmed): 96 → 15 ms, now 5x slower than Node instead of 30x. The Native AOT compiler builds a
+benchmark in 36 ms against 158 ms. Closures and string building are still unchanged (see What remains).
+
+## Round D: parallel loops and SIMD (assessed, not built)
+
+- **SIMD.** Element-wise loops over typed arrays (`c[i] = a[i] * k + b[i]` on `整數[]`, `浮點數[]`, `雙精度[]`) can be
+  vectorized with results identical to the scalar code (the same IEEE operation per lane, no reordering; reductions such
+  as sums cannot, since SIMD changes their order). The versioned loops' fast copy (`WasmLoopVersioning`) already proves
+  the bounds and keeps fuel exact, so a vector prelude fits inside it. The blocker: `aqua build --optimize` and iOS
+  translate the `.wasm` with wasm2c, whose SIMD output needs the SIMDe headers, which the pinned toolchain does not
+  include. Since every target must run the same artifact (rule 11), SIMD first needs SIMDe pinned in
+  `scripts/toolchain.json` and passed to the AOT CMake projects, verified on Windows, Linux, macOS and iOS.
+- **Shared-memory parallel loops.** Threads today are isolated instances that copy their inputs. `Parallel.For` over typed
+  arrays needs Wasm threads: a shared memory in every engine (Wasmtime's threads support, cross-origin isolation for
+  `SharedArrayBuffer` on the web, with a single-thread fallback), per-thread runtime globals, and a guest runtime whose
+  allocator and collector tolerate other threads (or loop bodies proven to allocate nothing, which the native tier can
+  check). That is the multi-week project the plan described.
+
 ## Findings that change the plan
 
 - **The 2.6 s first launch of a built executable is not compilation.** A freshly written 65 MB executable takes 5 to
@@ -118,7 +191,9 @@ and `results/app/20261118-140948-930889`.
 
 ## What remains
 
-Round A's remaining structural step (frames on the Wasm stack, and a shared-storage text representation for appends to
-captured strings), round B (per-operation fallback in the native tier), round C (allocator nursery, hash layout) and
-round D (shared-memory parallel loops, SIMD). Each is several weeks of work with the full target matrix; the probes and
-the profiling recipe above are the starting point for each.
+- Frames on the Wasm stack, materialized only when a call suspends (closures and calls: about half of the closure probe).
+- A text representation with shared storage, so appends to a captured string stop being quadratic.
+- A generational collector (binary trees), and a hash index layout with fewer cache misses (needs a host ABI change).
+- SIMD after SIMDe is pinned for wasm2c builds; shared-memory `Parallel.For` with Wasm threads.
+
+The probes, the profiler recipe and the differential tests are the starting point for each.
