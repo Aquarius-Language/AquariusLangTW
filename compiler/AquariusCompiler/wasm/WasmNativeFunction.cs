@@ -62,6 +62,14 @@ internal sealed partial class WasmNativeFunction
     /// <summary>Whether the body (or a callee) appends to arrays (陣列.追加 / Array.Append): their counts change too, so every
     /// array local's companions are read again after it (or after a call to it), not only the values pointers.</summary>
     internal bool ResizesArrays { get; private set; }
+    /// <summary>Per-operation fallback: operations the body runs through the generic helper the generic body would call
+    /// (rt_index, rt_hash, rt_call of a portable module member, ...), on the runtime's scratch frame (rt_nativeScratch)
+    /// with their operands as generic values, instead of leaving the native tier. At each such position: the helper, its
+    /// operand, how many operands it reads, whether it consumes them and pushes a result (a value of any type), and the type
+    /// an annotation check converts that result to (0 for none). The helpers never call Aquarius code, suspend or collect.</summary>
+    private readonly Dictionary<int, (string Helper, int Operand, int Count, bool Consumes, int Want)> fallbacks = new();
+    /// <summary>How many operands the scratch frame holds (NATIVE_SCRATCH_VALUES in runtime/guest/runtime.c).</summary>
+    private const int ScratchValues = 32;
 
     /// <summary>Appends to a string slot (`s = s + x`): the Add's position and its slot, and the loads that belong to such an
     /// append (its left operand and the assignment's placeholder). An append keeps the text it builds marked as owned by the
@@ -255,6 +263,13 @@ internal sealed partial class WasmNativeFunction
     /// <summary>The portable 數學 / Math module, a compile-time-only operand like ArrayModule; its member calls are the
     /// builtins WasmMath.FirstId + k and its constants are doubles (WasmMath).</summary>
     private const int MathModule = 1001;
+    /// <summary>The portable 雜湊 / Hash and 字串 / String modules, compile-time-only operands like ArrayModule: their member
+    /// calls run through the generic call helper by builtin id (PortableModules, per-operation fallback).</summary>
+    private const int HashModule = 1002, StringModule = 1003;
+    private static bool IsModule(int id) => id is ArrayModule or MathModule or HashModule or StringModule;
+    /// <summary>A portable module member native code calls through the generic call helper: an Array (not a kernel, which
+    /// may call back into Aquarius code), Hash or String member, by builtin id.</summary>
+    private static bool PortableMember(int callee) => callee - BuiltinBase is var id && (id >= 6 && id < 46 || id is 57 or 58) && !PortableModules.IsKernel(id);
     private static int MathFunction(int callee) => callee - BuiltinBase - WasmMath.FirstId is var k && k >= 0 && k < WasmMath.Functions.Length ? k : -1;
     private const int ArrayLimit = 33554431; // ARRAY_LIMIT in runtime/guest/arrays.h
     private static bool Widens(int from, int to) => from == to || from is IntType or FloatType && to is FloatType or DoubleType && from < to
@@ -262,7 +277,8 @@ internal sealed partial class WasmNativeFunction
     private static bool Bitwise(IrOperation operation) => WasmBodyEmitter.IsBitwise(operation);
     private static int BuiltinOf(string name) => name switch {
         "int" or "整數" => ConvertFirst, "float" or "浮點數" => ConvertFirst + 1, "double" or "雙精度" => ConvertFirst + 2,
-        "len" or "長度" => LengthBuiltin, "Array" or "陣列" => ArrayModule, "Math" or "數學" => MathModule, _ => -1 };
+        "len" or "長度" => LengthBuiltin, "Array" or "陣列" => ArrayModule, "Math" or "數學" => MathModule, "Hash" or "雜湊" => HashModule,
+        "String" or "字串" => StringModule, _ => -1 };
 
     // ---- selection ----------------------------------------------------------------------------------------------
 
@@ -469,7 +485,7 @@ internal sealed partial class WasmNativeFunction
     {
         var code = body.Code; int n = code.Length;
         states.Clear(); Callees.Clear(); OwnPointers.Clear(); Guards.Clear(); ClosureGuards.Clear(); Written.Clear(); callNames.Clear();
-        ResizesArrays = false;
+        ResizesArrays = false; fallbacks.Clear();
         var work = new Queue<(int Pc, int[] Stack)>(); work.Enqueue((Start, Array.Empty<int>()));
         int pc = 0;
         bool Reject(int at) { Rejection = at < code.Length ? $"{code[at].Code} at instruction {at}" : "the result"; return false; }
@@ -492,8 +508,19 @@ internal sealed partial class WasmNativeFunction
             var stack = state.Stack.ToList(); var op = code[pc]; int operand = op.Operand;
             int Top(int k = 1) => stack.Count >= k ? stack[^k] : Unknown;
             void Pop(int k) => stack.RemoveRange(stack.Count - k, k);
+            // The operation's generic helper on the scratch frame (see fallbacks): its operands must be values native code can
+            // write as generic values (not a merged operand or a compile-time module).
+            bool Fallback(string helper, int helperOperand, int count, bool consumes, int want = 0) {
+                if (count > ScratchValues || stack.Count < count) return Reject(pc);
+                for (int k = 1; k <= count; k++) if (Top(k) == MixedType || Top(k) >= BuiltinBase && IsModule(Top(k) - BuiltinBase)) return Reject(pc);
+                fallbacks[pc] = (helper, helperOperand, count, consumes, want);
+                Allocates = true; allocations.Add(pc);
+                // A helper may write or append to an array this body holds (an element write, a module call).
+                if (consumes) { ResizesArrays = true; Pop(count); stack.Add(want != 0 ? want : AnyValueType); }
+                return true;
+            }
             bool Store(int slot, int type) {
-                if (slot < 0 || !Value(type)) return Reject(pc);
+                if (slot < 0 || !Value(type) && type != AnyValueType) return Reject(pc);
                 if (slotTypes[slot] == Unknown) slotTypes[slot] = type;
                 return slotTypes[slot] == type;
             }
@@ -525,6 +552,7 @@ internal sealed partial class WasmNativeFunction
                     // The array module is only the receiver of a member call (it never reaches a deoptimization site).
                     if (type == BuiltinBase + ArrayModule && (pc + 1 >= n || code[pc + 1].Code != IrOperation.MemberFunction)) return Reject(pc);
                     if (type == BuiltinBase + MathModule && (pc + 1 >= n || code[pc + 1].Code is not (IrOperation.MemberFunction or IrOperation.Member))) return Reject(pc);
+                    if (type is BuiltinBase + HashModule or BuiltinBase + StringModule && (pc + 1 >= n || code[pc + 1].Code != IrOperation.MemberFunction)) return Reject(pc);
                     stack.Add(type); break;
                 }
                 case IrOperation.MemberFunction when Top() == BuiltinBase + MathModule:
@@ -533,12 +561,14 @@ internal sealed partial class WasmNativeFunction
                 case IrOperation.Member when Top() == BuiltinBase + MathModule:
                     if (WasmMath.ConstantIndex(NameOf(operand)) < 0) return Reject(pc);
                     stack[^1] = DoubleType; break;
-                case IrOperation.MemberFunction:
-                    if (Top() != BuiltinBase + ArrayModule) return Reject(pc);
-                    if (NameOf(operand) is "追加" or "Append") stack[^1] = BuiltinBase + AppendBuiltin;
-                    else if (NameOf(operand) is "建立" or "Make") stack[^1] = BuiltinBase + MakeBuiltin;
-                    else return Reject(pc);
-                    break;
+                case IrOperation.MemberFunction: {
+                    // A member of a portable module, by builtin id (陣列.建立 and 陣列.追加 have native code of their own).
+                    string? module = Top() == BuiltinBase + ArrayModule ? "Array" : Top() == BuiltinBase + HashModule ? "Hash"
+                        : Top() == BuiltinBase + StringModule ? "String" : null;
+                    int id = module == null ? -1 : PortableModules.Id(module, NameOf(operand));
+                    if (id < 0 || !PortableMember(BuiltinBase + id)) return Reject(pc);
+                    stack[^1] = BuiltinBase + id; break;
+                }
                 case IrOperation.Declare:
                     if (!Store(plan.DeclareSlot[pc], Top())) return Reject(pc);
                     stack[^1] = VoidType; break;
@@ -560,6 +590,12 @@ internal sealed partial class WasmNativeFunction
                     stack.Add(type); break;
                 }
                 case IrOperation.Add when Top() == StringType && Top(2) == StringType: Allocates = true; allocations.Add(pc); Pop(2); stack.Add(StringType); break;
+                case IrOperation.Add or IrOperation.Subtract or IrOperation.Multiply or IrOperation.Divide or IrOperation.Modulo
+                    or IrOperation.Less or IrOperation.Greater or IrOperation.LessEqual or IrOperation.GreaterEqual
+                    or IrOperation.Equal or IrOperation.NotEqual when Top() == AnyValueType || Top(2) == AnyValueType:
+                    if (!Fallback(char.ToLowerInvariant(op.Code.ToString()[0]) + op.Code.ToString()[1..], 0, 2, true)) return false;
+                    break;
+                case IrOperation.Negate when Top() == AnyValueType: if (!Fallback("negate", 0, 1, true)) return false; break;
                 case IrOperation.Add: case IrOperation.Subtract: case IrOperation.Multiply: case IrOperation.Divide: case IrOperation.Modulo:
                     if (!Numeric(Top()) || !Numeric(Top(2))) return Reject(pc);
                     { int type = Math.Max(Top(), Top(2)); Pop(2); stack.Add(type); }
@@ -586,9 +622,17 @@ internal sealed partial class WasmNativeFunction
                 case IrOperation.Not: if (Top() != BoolType) return Reject(pc); break;
                 case IrOperation.CheckType: {
                     int want = operand & 31;
+                    // A value of any type: the generic check (which reports a mismatch and widens a number), then its payload.
+                    if (Top() == AnyValueType) {
+                        if (!(want is IntType or FloatType or DoubleType or BoolType or StringType || IsRef(want))) return Reject(pc);
+                        if (!Fallback("checkType", operand, 1, true, want)) return false;
+                        break;
+                    }
                     if (want == AnyArrayType ? !IsRef(Top()) : IsArray(want) ? Top() != want : !Widens(Top(), want)) return Reject(pc);
                     stack[^1] = want; break;
                 }
+                case IrOperation.Member when Top() == AnyValueType: if (!Fallback("member", operand, 1, true)) return false; break;
+                case IrOperation.SetMember when Top(2) == AnyValueType: if (!Fallback("setMember", operand, 2, true)) return false; break;
                 case IrOperation.Member: {
                     if (StructField(Top(), NameOf(operand)) is not { } field) return Reject(pc);
                     int type = FieldValueType(field.Code);
@@ -621,6 +665,19 @@ internal sealed partial class WasmNativeFunction
                     Allocates = true; allocations.Add(pc);
                     Pop(names.Length + 1); stack.Add(made); break;
                 }
+                case IrOperation.Hash: if (!Fallback("hash", operand, operand * 2, true)) return false; break;
+                // A key native code holds as a number, Boolean or string is always usable; any other value is checked generically.
+                case IrOperation.CheckHashKey when Top() is IntType or FloatType or DoubleType or BoolType or StringType: break;
+                case IrOperation.CheckHashKey when Top() == AnyValueType: if (!Fallback("checkHashKey", operand, 1, false)) return false; break;
+                case IrOperation.Index when Top(2) == AnyValueType || Top() == AnyValueType:
+                    if (!Fallback("index", 0, 2, true)) return false;
+                    break;
+                case IrOperation.CheckArrayWrite when Top(2) is AnyValueType or AnyArrayType || Top() == AnyValueType:
+                    if (!Fallback("checkArrayWrite", 0, 2, false)) return false;
+                    break;
+                case IrOperation.WriteIndex when stack.Count >= 3 && (Top(3) is AnyValueType or AnyArrayType || Top(2) == AnyValueType || IsArray(Top(3)) && Top() == AnyValueType):
+                    if (!Fallback("writeIndex", 0, 3, true)) return false;
+                    break;
                 case IrOperation.Index:
                     if (Top(2) == AnyArrayType && Top() == IntType) { Pop(2); stack.Add(AnyValueType); break; }
                     // A string's code unit is a one-unit string; past the end it deoptimizes, so the read must start a generic block.
@@ -656,7 +713,8 @@ internal sealed partial class WasmNativeFunction
                 case IrOperation.Jump:
                     work.Enqueue((operand, stack.ToArray())); continue;
                 case IrOperation.JumpIfFalse: case IrOperation.LoopCondition:
-                    if (Top() != BoolType) return Reject(pc);
+                    // An if tests any value's truth (as the generic code does); a loop condition must be a Boolean.
+                    if (Top() != BoolType && !(op.Code == IrOperation.JumpIfFalse && Top() == AnyValueType)) return Reject(pc);
                     Pop(1); work.Enqueue((operand, stack.ToArray())); break;
                 case IrOperation.Array:
                     // An array literal of native values is built natively (an array of any values, like the generic one).
@@ -677,24 +735,29 @@ internal sealed partial class WasmNativeFunction
                     if (stack.Contains(MixedType)) return Reject(pc);
                     var arguments = stack.Skip(stack.Count - count).ToArray();
                     int result;
+                    // 長度 of an array or string, 陣列.建立 straight into a typed array annotation of its value's type
+                    // (`變數 a: 整數[] = 陣列.建立(n, 0)`: the native array is made locked to that type, as the annotation's check
+                    // would leave it) and 陣列.追加 of an element the typed array takes (widened like the generic element check)
+                    // or, for a loose array, of exactly its speculated type have native code; every other call of them, and of
+                    // any other portable module member, runs the generic call helper.
+                    bool nativeLength = count == 1 && (IsRef(arguments[0]) || arguments[0] == StringType);
+                    bool nativeMake = count is 2 or 3 && arguments[0] == IntType && !(count == 3 && arguments[2] != IntType)
+                        && arguments[1] is IntType or FloatType or DoubleType or BoolType
+                        && pc + 1 < n && code[pc + 1].Code == IrOperation.CheckType && (code[pc + 1].Operand & 31) == (16 | arguments[1]);
+                    bool nativeAppend = count == 2 && IsArray(arguments[0]) && (arguments[1] == (arguments[0] & 15)
+                        || !IsLoose(arguments[0]) && Numeric(arguments[1]) && Widens(arguments[1], arguments[0] & 15));
+                    if (callee == BuiltinBase + LengthBuiltin && !nativeLength || callee == BuiltinBase + MakeBuiltin && !nativeMake
+                        || callee == BuiltinBase + AppendBuiltin && !nativeAppend
+                        || PortableMember(callee) && callee != BuiltinBase + MakeBuiltin && callee != BuiltinBase + AppendBuiltin) {
+                        if (!Fallback("call", count, count + 1, true)) return false;
+                        break;
+                    }
                     if (callee == BuiltinBase + LengthBuiltin) {
-                        if (count != 1 || !IsRef(arguments[0]) && arguments[0] != StringType) return Reject(pc);
                         result = IntType;
                     } else if (callee == BuiltinBase + MakeBuiltin) {
-                        // Only straight into a typed array annotation of its value's type (`變數 a: 整數[] = 陣列.建立(n, 0)`):
-                        // the native array is made locked to that type, as the annotation's check would leave it. Any other
-                        // use, and a value of another type (the annotation's error), stays generic.
-                        if (count is not (2 or 3) || arguments[0] != IntType || count == 3 && arguments[2] != IntType
-                            || arguments[1] is not (IntType or FloatType or DoubleType or BoolType)) return Reject(pc);
-                        if (pc + 1 >= n || code[pc + 1].Code != IrOperation.CheckType || (code[pc + 1].Operand & 31) != (16 | arguments[1])) return Reject(pc);
                         Allocates = true; allocations.Add(pc);
                         result = 16 | arguments[1];
                     } else if (callee == BuiltinBase + AppendBuiltin) {
-                        // An element the typed array takes (widened like the generic element check) or, for a loose array, of
-                        // exactly its speculated type (anything else would make its elements mixed); the result is the array.
-                        if (count != 2 || !IsArray(arguments[0])) return Reject(pc);
-                        int element = arguments[0] & 15;
-                        if (arguments[1] != element && (IsLoose(arguments[0]) || !Numeric(arguments[1]) || !Widens(arguments[1], element))) return Reject(pc);
                         Allocates = true; allocations.Add(pc); ResizesArrays = true;
                         result = arguments[0];
                     } else if (MathFunction(callee) >= 0) {
@@ -852,7 +915,7 @@ internal sealed partial class WasmNativeFunction
         foreach (var (name, id) in Guards) {
             Get(w, scope); I(w, text(name)); w.Write(Call); U(w, runtime["aqua_scope_get"]); Set(w, scratch);
             // The portable array module: any binding of its name shadows it.
-            if (id is ArrayModule or MathModule) { Unless(() => { Get(w, scratch); w.Write((byte)0x45); }); continue; }
+            if (IsModule(id)) { Unless(() => { Get(w, scratch); w.Write((byte)0x45); }); continue; }
             Unless(() => {
                 Get(w, scratch); w.Write(new byte[] { 0x45, 0x04, 0x7f }); I(w, 1); w.Write((byte)0x05);
                 Get(w, scratch); Memory(w, I32Load, 2, ValueTag); I(w, BuiltinTag); w.Write((byte)0x46);
@@ -973,8 +1036,8 @@ internal sealed partial class WasmNativeFunction
         // array's count and values pointer. They are copied with the array and loaded only where an array enters a
         // local from memory, so loops index arrays without reloading their headers. Native code never resizes an
         // array; a copy-on-write (rt_nativeWritable) or a callee can replace an array's values, so both refresh them.
-        // Then two for versioned loops (the counter's start, a test's result).
-        int i32Own = slots * 2 + cap + 8 + cached.Length + 2 * (slots + cap + cached.Length) + 2, f64Own = slots + cap + 3 + cached.Length;
+        // Then two for versioned loops (the counter's start, a test's result), and the scratch frame of a fallback.
+        int i32Own = slots * 2 + cap + 8 + cached.Length + 2 * (slots + cap + cached.Length) + 3, f64Own = slots + cap + 3 + cached.Length;
         // Each inlined callee gets its own slots, flags, operands and companions after this body's locals.
         var inlined = new List<WasmNativeFunction>();
         foreach (var (at, operands) in states)
@@ -992,6 +1055,10 @@ internal sealed partial class WasmNativeFunction
         int Flag(int s) => flagBase + s;
         int StackI(int k) => stackBase + k;
         int status = first + slots * 2 + cap, resultI = status + 1, frame = status + 2, tempI = status + 3, tempJ = status + 4;
+        // Where generic values are written: the deoptimized frame, or a fallback's scratch frame while it writes its operands.
+        int valueBase = frame;
+        // Blocks an error or deoptimization site is nested in beyond its own if (a fallback's inline path, see Fallback).
+        int siteNesting = 0;
         // The execution budget lives in a local between the entry checkpoint and every exit or call: nothing else
         // changes it during native code, and loop-head checkpoints then cost no memory access.
         int budget = status + 5, site = status + 6, resumeAt = status + 7;
@@ -1001,7 +1068,7 @@ internal sealed partial class WasmNativeFunction
         int SlotCount(int s) => slotCountBase + 2 * s;
         int StackCount(int k) => stackCountBase + 2 * k;
         int CacheCount(int c) => companions + 2 * (slots + cap + c);
-        int loopStart = companions + 2 * (slots + cap + cached.Length), versionTest = loopStart + 1;
+        int loopStart = companions + 2 * (slots + cap + cached.Length), versionTest = loopStart + 1, scratchFrame = versionTest + 1;
         // The local may go negative where the generic checkpoint saturates at 0: both yield at the next checkpoint, and
         // the stored budget is clamped to the generic value.
         void SaveBudget() { Execution(); Get(w, budget); I(w, 0); Get(w, budget); I(w, 0); Op(0x4a, 0x1b); Memory(w, I32Store, 2, ExecutionBudget); }
@@ -1079,6 +1146,15 @@ internal sealed partial class WasmNativeFunction
             }
         }
         void CopyCompanions(int type, int from, int to) { if (!IsRef(type)) return; Get(w, from); Set(w, to); Get(w, from + 1); Set(w, to + 1); }
+        // A value of any type lives in three locals: its reference, its number and (in the count companion) its tag.
+        void MoveAny(int fromI, int fromF, int fromTag, int toI, int toF, int toTag) {
+            Get(w, fromI); Set(w, toI); Get(w, fromF); Set(w, toF); Get(w, fromTag); Set(w, toTag);
+        }
+        void LoadAny(Action pushBase, int offset, int toI, int toF, int toTag) {
+            pushBase(); Memory(w, I32Load, 2, offset + ValueTag); Set(w, toTag);
+            pushBase(); Memory(w, I32Load, 2, offset + ValueRef); Set(w, toI);
+            pushBase(); Memory(w, F64Load, 3, offset + ValueNumber); Set(w, toF);
+        }
         // After a copy-on-write or a call, every array local's values pointer is read again (its count is unchanged).
         // Undeclared slots hold 0, never a stale reference.
         void RefreshValues(int[] stack) {
@@ -1119,7 +1195,10 @@ internal sealed partial class WasmNativeFunction
             for (int s = 0; s < slots; s++) {
                 int type = slotTypes[s];
                 if (type == Unknown || declared[s] == WasmScopePlan.No && !undeclare) continue;
-                void Declared() => StoreValue(FrameValues + ValueSize * s, type, () => { Local(type, SlotI(s), SlotF(s)); if (type == StringType) { I(w, -2); Op(0x71); } else if (!IsRef(type)) AsPayload(type); });
+                void Declared() {
+                    if (type == AnyValueType) StoreAnyFrom(FrameValues + ValueSize * s, SlotCount(s), SlotI(s), SlotF(s));
+                    else StoreValue(FrameValues + ValueSize * s, type, () => { Local(type, SlotI(s), SlotF(s)); if (type == StringType) { I(w, -2); Op(0x71); } else if (!IsRef(type)) AsPayload(type); });
+                }
                 void Undeclared() { Get(w, frame); I(w, -1); Memory(w, I32Store, 2, FrameValues + ValueSize * s + ValueTag); }
                 if (declared[s] == WasmScopePlan.Yes) { Declared(); continue; }
                 if (declared[s] == WasmScopePlan.No) { Undeclared(); continue; }
@@ -1131,6 +1210,91 @@ internal sealed partial class WasmNativeFunction
         void WriteSlots(int pc) => StoreSlots(pc, true);
         void Raise(Action value) { value(); Op(0x24); U(w, signal); Zero(); I(w, int.MinValue); Op(Return); }
         void ExitWith(int type, int k) { SaveOuter(); PushStack(type, k); Get(w, budget); Op(Return); }
+        // Per-operation fallback (see fallbacks): the operation's generic helper on the scratch frame, with the operands as
+        // generic values. An error it raises leaves through the error handler; its result is a value of any type, or after an
+        // annotation check the annotated type's payload. A helper may write or append to arrays this body holds.
+        void Fallback((string Helper, int Operand, int Count, bool Consumes, int Want) site, int[] stack, int depth) {
+            int at = depth - site.Count;
+            var (condition, inline) = InlinePath(site, stack, at);
+            if (condition != null) { condition(); Op(If, 0x40); inline!(); Op(Else); siteNesting++; }
+            GenericFallback(site, stack, at);
+            if (condition != null) { siteNesting--; Op(End); }
+        }
+        // The common cases of a fallback computed here, where the operands' tags allow: integer arithmetic and comparisons
+        // (wrapping like the generic code; a zero divisor and every other case take the helper, which reports or widens),
+        // numeric comparisons, an annotation check the value already passes, and a hash read (rt_nativeHashFind).
+        (Action? Condition, Action? Inline) InlinePath((string Helper, int Operand, int Count, bool Consumes, int Want) site, int[] stack, int at) {
+            int a = at, b = at + 1;
+            void TagIs(int k, int tag) { if (stack[k] == AnyValueType) { Get(w, StackCount(k)); I(w, tag); Op(0x46); } else I(w, stack[k] == tag ? 1 : 0); }
+            // INT, FLOAT and DOUBLE are tags 1 to 3: a number's tag minus one is below 3.
+            void NumberTag(int k) { if (stack[k] == AnyValueType) { Get(w, StackCount(k)); I(w, 1); Op(0x6b); I(w, 3); Op(0x49); } else I(w, stack[k] is IntType or FloatType or DoubleType ? 1 : 0); }
+            void IntOf(int k) { if (stack[k] == AnyValueType) { Get(w, StackF(k)); Op(0xfc, 0x02); } else Get(w, StackI(k)); }
+            void NumberOf(int k) { if (stack[k] == AnyValueType) Get(w, StackF(k)); else AsDouble(stack[k], k); }
+            void Result(int tag) { Set(w, tempF); I(w, tag); Set(w, StackCount(at)); I(w, 0); Set(w, StackI(at)); Get(w, tempF); Set(w, StackF(at)); }
+            switch (site.Helper) {
+                case "add" or "subtract" or "multiply":
+                    return (() => { TagIs(a, IntTag); TagIs(b, IntTag); Op(0x71); }, () => {
+                        IntOf(a); Op(0xac); IntOf(b); Op(0xac); Op(site.Helper == "add" ? (byte)0x7c : site.Helper == "subtract" ? (byte)0x7d : (byte)0x7e);
+                        Op(0xa7, 0xb7); Result(IntTag);
+                    });
+                case "modulo":
+                    return (() => { TagIs(a, IntTag); TagIs(b, IntTag); Op(0x71); IntOf(b); Op(0x45, 0x45, 0x71); }, () => {
+                        IntOf(b); I(w, -1); Op(0x46, If, 0x7f); I(w, 0); Op(Else); IntOf(a); IntOf(b); Op(0x6f); Op(End); Op(0xb7); Result(IntTag);
+                    });
+                case "less" or "greater" or "lessEqual" or "greaterEqual":
+                    return (() => { NumberTag(a); NumberTag(b); Op(0x71); }, () => {
+                        NumberOf(a); NumberOf(b);
+                        Op(site.Helper switch { "less" => (byte)0x63, "greater" => (byte)0x64, "lessEqual" => (byte)0x65, _ => (byte)0x66 });
+                        Op(0xb8); Result(BoolTag);
+                    });
+                case "equal" or "notEqual":
+                    return (() => { TagIs(a, IntTag); TagIs(b, IntTag); Op(0x71); }, () => {
+                        IntOf(a); IntOf(b); Op(site.Helper == "equal" ? (byte)0x46 : (byte)0x47); Op(0xb8); Result(BoolTag);
+                    });
+                case "checkType" when site.Want is IntType or DoubleType or BoolType or StringType:
+                    return (() => TagIs(a, site.Want), () => {
+                        // The value already has the annotated type: its payload, in the local that type uses.
+                        if (site.Want == IntType) { Get(w, StackF(a)); Op(0xfc, 0x02); Set(w, StackI(a)); }
+                        else if (site.Want == BoolType) { Get(w, StackF(a)); F(w, 0); Op(0x62); Set(w, StackI(a)); }
+                    });
+                case "index" when stack[a] == AnyValueType && stack[b] is IntType or DoubleType or BoolType or StringType or AnyValueType:
+                    return (() => {
+                        TagIs(a, HashTag);
+                        // A usable key: a number, a Boolean or a string (tags 1 to 5); any other key is the helper's error.
+                        if (stack[b] == AnyValueType) { Get(w, StackCount(b)); I(w, 1); Op(0x6b); I(w, 5); Op(0x49, 0x71); }
+                    }, () => {
+                        Get(w, StackI(a));
+                        if (stack[b] == AnyValueType) { Get(w, StackCount(b)); Get(w, StackI(b)); Get(w, StackF(b)); }
+                        else if (stack[b] == StringType) { I(w, StringTag); Get(w, StackI(b)); F(w, 0); }
+                        else { I(w, stack[b]); I(w, 0); AsDouble(stack[b], b); }
+                        Op(Call); U(w, runtime["rt_nativeHashFind"]); Set(w, tempI);
+                        // An absent key reads null, as in the generic code.
+                        Get(w, tempI); Op(If, 0x40);
+                        Get(w, tempI); Memory(w, I32Load, 2, ValueTag); Set(w, StackCount(at));
+                        Get(w, tempI); Memory(w, I32Load, 2, ValueRef); Set(w, StackI(at));
+                        Get(w, tempI); Memory(w, F64Load, 3, ValueNumber); Set(w, StackF(at));
+                        Op(Else); I(w, NullTag); Set(w, StackCount(at)); I(w, 0); Set(w, StackI(at)); F(w, 0); Set(w, StackF(at)); Op(End);
+                    });
+                default: return (null, null);
+            }
+        }
+        void GenericFallback((string Helper, int Operand, int Count, bool Consumes, int Want) site, int[] stack, int at) {
+            Execution(); if (region) { I(w, 0); Get(w, frameParameter); } else { Get(w, selfParameter); I(w, 0); }
+            I(w, cur.Body); I(w, site.Count); Op(Call); U(w, runtime["rt_nativeScratch"]); Set(w, scratchFrame);
+            int saved = valueBase; valueBase = scratchFrame; WriteValues(stack, at, site.Count, 0); valueBase = saved;
+            Get(w, scratchFrame); I(w, site.Operand); Op(Call); U(w, runtime["rt_" + site.Helper]); Op(Drop);
+            Execution(); Memory(w, I32Load, 2, ExecutionStatus); Op(If, 0x40); Fail(-1); Op(End);
+            if (!site.Consumes) return;
+            Redescribe(stack.Take(at).ToArray());
+            if (site.Want == 0) {
+                Get(w, scratchFrame); Memory(w, I32Load, 2, FrameValues + ValueTag); Set(w, StackCount(at));
+                Get(w, scratchFrame); Memory(w, I32Load, 2, FrameValues + ValueRef); Set(w, StackI(at));
+                Get(w, scratchFrame); Memory(w, F64Load, 3, FrameValues + ValueNumber); Set(w, StackF(at));
+                return;
+            }
+            LoadPayload(() => Get(w, scratchFrame), FrameValues, site.Want); PopStack(site.Want, at);
+            if (IsRef(site.Want)) Describe(StackI(at), StackCount(at));
+        }
         // Errors and deoptimizations leave the body through one handler after it, so loops contain no runtime calls
         // (which would make every value live across them spill).
         var sites = new List<(int Kind, int Block, int[] Operands, int Message)>();
@@ -1141,7 +1305,7 @@ internal sealed partial class WasmNativeFunction
         int Site(int kind, int block, int[] operands, int message) { sites.Add((kind, block, operands, message)); return sites.Count - 1; }
         void ToSite(int k) {
             I(w, k); Set(w, site);
-            Op(Br); U(w, Label(c => c.End == int.MaxValue) + 1); // Every site sits in one if.
+            Op(Br); U(w, Label(c => c.End == int.MaxValue) + 1 + siteNesting); // Every site sits in one if.
         }
         void ToHandler(int kind, int block, int[] operands, int message) => ToSite(Site(kind, block, operands, message));
         // Where each error site is (the body and instruction being emitted), for rt_nativeFailure's call stack entry.
@@ -1149,30 +1313,31 @@ internal sealed partial class WasmNativeFunction
         void Fail(int message) { failAt[sites.Count] = (cur.Body, emittingPc); ToHandler(ErrorSite, 0, Array.Empty<int>(), message); }
         void FailureCall(int k, int message) { Execution(); I(w, message); I(w, failAt[k].Body); I(w, failAt[k].Pc); Op(Call); U(w, runtime["rt_nativeFailure"]); }
 
-        // An element of an array of any values (operand k) as the generic value it is.
-        void StoreAny(int offset, int k) {
-            Get(w, frame); Get(w, StackCount(k)); Memory(w, I32Store, 2, offset + ValueTag);
-            Get(w, frame); Get(w, StackI(k)); Memory(w, I32Store, 2, offset + ValueRef);
-            Get(w, frame); Get(w, StackF(k)); Memory(w, F64Store, 3, offset + ValueNumber);
+        // A value of any type (operand k) as the generic value it is.
+        void StoreAny(int offset, int k) => StoreAnyFrom(offset, StackCount(k), StackI(k), StackF(k));
+        void StoreAnyFrom(int offset, int tag, int reference, int number) {
+            Get(w, valueBase); Get(w, tag); Memory(w, I32Store, 2, offset + ValueTag);
+            Get(w, valueBase); Get(w, reference); Memory(w, I32Store, 2, offset + ValueRef);
+            Get(w, valueBase); Get(w, number); Memory(w, F64Store, 3, offset + ValueNumber);
         }
         // Deoptimization: a generic frame resuming at block of pc with the given operands, declared slots written.
         void StoreValue(int offset, int type, Action payload) {
             if (IsStructType(type)) {
                 payload(); Set(w, tempI);
-                Get(w, frame); I(w, StructTag); I(w, NullTag); Get(w, tempI); Op(0x1b); Memory(w, I32Store, 2, offset + ValueTag);
-                Get(w, frame); Get(w, tempI); Memory(w, I32Store, 2, offset + ValueRef);
-                Get(w, frame); F(w, 0); Memory(w, F64Store, 3, offset + ValueNumber);
+                Get(w, valueBase); I(w, StructTag); I(w, NullTag); Get(w, tempI); Op(0x1b); Memory(w, I32Store, 2, offset + ValueTag);
+                Get(w, valueBase); Get(w, tempI); Memory(w, I32Store, 2, offset + ValueRef);
+                Get(w, valueBase); F(w, 0); Memory(w, F64Store, 3, offset + ValueNumber);
                 return;
             }
             if (IsRef(type) || type == StringType) {
-                Get(w, frame); I(w, type == StringType ? StringTag : ArrayTag); Memory(w, I32Store, 2, offset + ValueTag);
-                Get(w, frame); payload(); Memory(w, I32Store, 2, offset + ValueRef);
-                Get(w, frame); F(w, 0); Memory(w, F64Store, 3, offset + ValueNumber);
+                Get(w, valueBase); I(w, type == StringType ? StringTag : ArrayTag); Memory(w, I32Store, 2, offset + ValueTag);
+                Get(w, valueBase); payload(); Memory(w, I32Store, 2, offset + ValueRef);
+                Get(w, valueBase); F(w, 0); Memory(w, F64Store, 3, offset + ValueNumber);
                 return;
             }
-            Get(w, frame); I(w, type == NullType ? NullTag : type); Memory(w, I32Store, 2, offset + ValueTag);
-            Get(w, frame); I(w, 0); Memory(w, I32Store, 2, offset + ValueRef);
-            Get(w, frame); payload(); Memory(w, F64Store, 3, offset + ValueNumber);
+            Get(w, valueBase); I(w, type == NullType ? NullTag : type); Memory(w, I32Store, 2, offset + ValueTag);
+            Get(w, valueBase); I(w, 0); Memory(w, I32Store, 2, offset + ValueRef);
+            Get(w, valueBase); payload(); Memory(w, F64Store, 3, offset + ValueNumber);
         }
         void Materialize(int block, int pc, int[] operands) {
             Execution(); Get(w, selfParameter); I(w, block); I(w, operands.Length); Op(Call); U(w, runtime["rt_nativeFrame"]); Set(w, frame);
@@ -1180,23 +1345,25 @@ internal sealed partial class WasmNativeFunction
             WriteOperands(operands);
         }
         // The operands of the frame (in local frame) as generic values above its slots.
-        void WriteOperands(int[] operands) {
-            for (int k = 0; k < operands.Length; k++) {
-                int type = operands[k], offset = FrameValues + ValueSize * (plan.Locals + k);
+        void WriteOperands(int[] operands) => WriteValues(operands, 0, operands.Length, plan.Locals);
+        // Operands from..from+count as generic values at values[first...] of the frame in valueBase.
+        void WriteValues(int[] operands, int from, int count, int first) {
+            for (int k = from; k < from + count; k++) {
+                int type = operands[k], offset = FrameValues + ValueSize * (first + k - from);
                 if (type >= BuiltinBase) {
-                    Get(w, frame); I(w, BuiltinTag); Memory(w, I32Store, 2, offset + ValueTag);
-                    Get(w, frame); I(w, type - BuiltinBase); Memory(w, I32Store, 2, offset + ValueRef);
-                    Get(w, frame); F(w, 0); Memory(w, F64Store, 3, offset + ValueNumber);
+                    Get(w, valueBase); I(w, BuiltinTag); Memory(w, I32Store, 2, offset + ValueTag);
+                    Get(w, valueBase); I(w, type - BuiltinBase); Memory(w, I32Store, 2, offset + ValueRef);
+                    Get(w, valueBase); F(w, 0); Memory(w, F64Store, 3, offset + ValueNumber);
                 } else if (type >= CallableBase) {
                     string name = callNames[type - CallableBase];
                     if (Array.IndexOf(Pointers, name) < 0) {
                         // A recursive call's callee is this activation's own closure.
-                        Get(w, frame); I(w, ClosureTag); Memory(w, I32Store, 2, offset + ValueTag);
-                        Get(w, frame); Get(w, selfParameter); Memory(w, I32Store, 2, offset + ValueRef);
-                        Get(w, frame); F(w, 0); Memory(w, F64Store, 3, offset + ValueNumber);
+                        Get(w, valueBase); I(w, ClosureTag); Memory(w, I32Store, 2, offset + ValueTag);
+                        Get(w, valueBase); Get(w, selfParameter); Memory(w, I32Store, 2, offset + ValueRef);
+                        Get(w, valueBase); F(w, 0); Memory(w, F64Store, 3, offset + ValueNumber);
                     } else {
                         int pointer = PointerOf(name);
-                        for (int o = 0; o <= 8; o += 8) { Get(w, frame); Get(w, pointer); Memory(w, I64Load, 3, o); Memory(w, I64Store, 3, offset + o); }
+                        for (int o = 0; o <= 8; o += 8) { Get(w, valueBase); Get(w, pointer); Memory(w, I64Load, 3, o); Memory(w, I64Store, 3, offset + o); }
                     }
                 } else if (type == AnyValueType) StoreAny(offset, k);
                 else if (Value(type)) StoreValue(offset, type, () => { PushStack(type, k); if (!IsRef(type)) AsPayload(type); });
@@ -1307,7 +1474,7 @@ internal sealed partial class WasmNativeFunction
             // A core global: no binding of its name means the builtin; a binding must hold that very builtin.
             foreach (var (name, id) in Guards) {
                 Get(w, frame); Memory(w, I32Load, 2, FrameScope); I(w, text!(name)); Op(Call); U(w, runtime["aqua_scope_get"]); Set(w, tempI);
-                if (id is ArrayModule or MathModule) { Unless(() => { Get(w, tempI); Op(0x45); }); continue; }
+                if (IsModule(id)) { Unless(() => { Get(w, tempI); Op(0x45); }); continue; }
                 Unless(() => { Get(w, tempI); Op(0x45, If, 0x7f); I(w, 1); Op(Else);
                     Get(w, tempI); Memory(w, I32Load, 2, ValueTag); I(w, BuiltinTag); Op(0x46); Get(w, tempI); Memory(w, I32Load, 2, ValueRef); I(w, id); Op(0x46, 0x71); Op(End); });
             }
@@ -1317,6 +1484,7 @@ internal sealed partial class WasmNativeFunction
                 if (type == Unknown) continue;
                 Get(w, frame); Memory(w, I32Load, 2, offset + ValueTag); Set(w, tempI);
                 Get(w, tempI); I(w, -1); Op(0x47); Set(w, Flag(s));
+                if (type == AnyValueType) { LoadAny(() => Get(w, frame), offset, SlotI(s), SlotF(s), SlotCount(s)); continue; }
                 Unless(() => {
                     Get(w, Flag(s)); Op(0x45);
                     if (IsStructType(type)) StructCheck(w, () => Get(w, tempI), () => { Get(w, frame); Memory(w, I32Load, 2, offset + ValueRef); }, type, false);
@@ -1339,6 +1507,7 @@ internal sealed partial class WasmNativeFunction
                 int type = slotTypes[s];
                 if (type == Unknown) { I(w, 0); Set(w, Flag(s)); continue; }
                 Get(w, frameParameter); Memory(w, I32Load, 2, FrameValues + ValueSize * s + ValueTag); I(w, -1); Op(0x47); Set(w, Flag(s));
+                if (type == AnyValueType) { LoadAny(() => Get(w, frameParameter), FrameValues + ValueSize * s, SlotI(s), SlotF(s), SlotCount(s)); continue; }
                 LoadPayload(() => Get(w, frameParameter), FrameValues + ValueSize * s, type);
                 if (IsRef(type)) { I(w, 0); Get(w, Flag(s)); Op(0x1b); }
                 SetLocal(type, SlotI(s), SlotF(s));
@@ -1399,6 +1568,7 @@ internal sealed partial class WasmNativeFunction
             if (pc == n) { Exit(stack[top], top); break; }
             var op = code[pc]; int operand = op.Operand; emittingPc = pc;
             int TopType(int k = 1) => stack[depth - k];
+            if (cur.fallbacks.TryGetValue(pc, out var fallback)) { Fallback(fallback, stack, depth); continue; }
             switch (op.Code) {
                 case IrOperation.Constant:
                     switch (cur.body.Pool[operand]) {
@@ -1411,7 +1581,8 @@ internal sealed partial class WasmNativeFunction
                     }
                     break;
                 case IrOperation.Void: case IrOperation.Null: case IrOperation.Pop: case IrOperation.JumpIfBreak:
-                case IrOperation.MemberFunction: // 陣列.追加: a compile-time-only callee
+                case IrOperation.MemberFunction: // a portable module member: a compile-time-only callee
+                case IrOperation.CheckHashKey: // a number, Boolean or string key (any other one is a fallback)
                     break;
                 case IrOperation.Load: {
                     int slot = cur.SlotAt(pc, cur.plan.Accesses[pc]!), type = cur.states[pc + 1][depth];
@@ -1422,6 +1593,7 @@ internal sealed partial class WasmNativeFunction
                         if (!cur.appendReads!.Contains(pc)) { I(w, -2); Op(0x71); Tee(w, SlotI(slot)); }
                         Set(w, StackI(depth));
                     }
+                    else if (slot >= 0 && type == AnyValueType) MoveAny(SlotI(slot), SlotF(slot), SlotCount(slot), StackI(depth), StackF(depth), StackCount(depth));
                     else if (slot >= 0) { Local(type, SlotI(slot), SlotF(slot)); PopStack(type, depth); CopyCompanions(type, SlotCount(slot), StackCount(depth)); }
                     else if (cur.constants.TryGetValue(cur.NameOf(operand), out double constant)) {
                         if (Wide(type)) F(w, constant); else I(w, (int)constant);
@@ -1435,12 +1607,14 @@ internal sealed partial class WasmNativeFunction
                 }
                 case IrOperation.Declare: {
                     int slot = cur.plan.DeclareSlot[pc], type = TopType();
-                    PushStack(type, top); SetLocal(type, SlotI(slot), SlotF(slot)); I(w, 1); Set(w, Flag(slot));
-                    CopyCompanions(type, StackCount(top), SlotCount(slot)); break;
+                    if (type == AnyValueType) MoveAny(StackI(top), StackF(top), StackCount(top), SlotI(slot), SlotF(slot), SlotCount(slot));
+                    else { PushStack(type, top); SetLocal(type, SlotI(slot), SlotF(slot)); CopyCompanions(type, StackCount(top), SlotCount(slot)); }
+                    I(w, 1); Set(w, Flag(slot)); break;
                 }
                 case IrOperation.Assign: {
                     int slot = cur.SlotAt(pc, cur.plan.Accesses[pc]!), type = TopType();
-                    if (slot >= 0) { PushStack(type, top); SetLocal(type, SlotI(slot), SlotF(slot)); CopyCompanions(type, StackCount(top), SlotCount(slot)); }
+                    if (slot >= 0 && type == AnyValueType) MoveAny(StackI(top), StackF(top), StackCount(top), SlotI(slot), SlotF(slot), SlotCount(slot));
+                    else if (slot >= 0) { PushStack(type, top); SetLocal(type, SlotI(slot), SlotF(slot)); CopyCompanions(type, StackCount(top), SlotCount(slot)); }
                     else {
                         string name = cur.NameOf(operand);
                         WriteOuterFrom(name, type, () => PushStack(type, top));
@@ -1727,6 +1901,10 @@ internal sealed partial class WasmNativeFunction
                     break;
                 case IrOperation.Break:
                     Op(Br); U(w, Label(c => !c.Loop && c.End == operand)); break;
+                case IrOperation.JumpIfFalse when TopType() == AnyValueType:
+                    Get(w, StackCount(top)); I(w, BoolTag); Op(0x46, If, 0x7f); Get(w, StackF(top)); F(w, 0); Op(0x62);
+                    Op(Else); Get(w, StackCount(top)); I(w, NullTag); Op(0x47); Op(End);
+                    Op(0x45, 0x0d); U(w, Label(c => !c.Loop && c.End == operand)); break;
                 case IrOperation.JumpIfFalse: case IrOperation.LoopCondition:
                     Get(w, StackI(top)); Op(0x45, 0x0d); U(w, Label(c => !c.Loop && c.End == operand)); break;
                 case IrOperation.EnterLoop: ClearScope(cur.plan.ScopeAt[pc + 1], -1); break;

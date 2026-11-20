@@ -461,22 +461,45 @@ public class LanguageServerTest
         Assert.Equal(0, s.Feature("completion", 1, 17).GetArrayLength());
     }
 
+    /// <summary>The guest runtime's portable modules in LanguageFacts order: each module's names and its functions' English
+    /// and Chinese names with their arities. Array, Hash and String members come from runtime/guest/modules.def (their
+    /// headers build their tables from it); Thread and Math members from their headers' own tables.</summary>
+    private static List<(string[] Names, (string English, string Chinese, int Minimum, int Maximum)[] Members)> GuestModules()
+    {
+        var installation = AquariusInstallation.Current;
+        Assert.True(installation is { IsRepository: true }, "Needs the repository checkout (runtime/guest).");
+        string Read(string file) => File.ReadAllText(Path.Combine(installation!.Root, "runtime", "guest", file), Encoding.UTF8);
+        string definitions = Read("modules.def");
+        (string, string, int, int)[] Family(params string[] families) =>
+            Regex.Matches(definitions, @"^AQUA_(\w+)\(""([^""]+)"", ""([^""]+)"", (\d+), (\d+)\)", RegexOptions.Multiline)
+                .Where(m => families.Contains(m.Groups[1].Value))
+                .Select(m => (m.Groups[2].Value, m.Groups[3].Value, int.Parse(m.Groups[4].Value), int.Parse(m.Groups[5].Value))).ToArray();
+        var modules = new List<(string[], (string, string, int, int)[])>();
+        foreach (string header in new[] { "threads.h", "arrays.h", "hashes.h", "texts.h", "maths.h" }) {
+            string text = Read(header);
+            var module = Regex.Match(text, @"\w+_module_names\[2\]\s*=\s*\{\s*u""([^""]*)""\s*,\s*u""([^""]*)""\s*\}");
+            Assert.True(module.Success, header);
+            var members = header switch {
+                "arrays.h" => Family("ARRAY", "KERNEL"), "hashes.h" => Family("HASH"), "texts.h" => Family("TEXT", "TEXT_MORE"),
+                _ => Regex.Matches(text, @"(\w+)_names\[\w+\]\[2\]\s*=\s*\{(.*?)\};", RegexOptions.Singleline).SelectMany(table => {
+                    int[] Counts(string suffix) => Regex.Match(text, table.Groups[1].Value + @"_" + suffix + @"\[\w+\]\s*=\s*\{([^}]*)\}").Groups[1].Value
+                        .Split(',').Select(int.Parse).ToArray();
+                    int[] minimum = Counts("minimum"), maximum = Counts("maximum");
+                    return Regex.Matches(table.Groups[2].Value, @"\{\s*u""([^""]*)""\s*,\s*u""([^""]*)""\s*\}")
+                        .Select((m, i) => (m.Groups[1].Value, m.Groups[2].Value, minimum[i], maximum[i]));
+                }).ToArray()
+            };
+            Assert.NotEmpty(members);
+            modules.Add(([module.Groups[1].Value, module.Groups[2].Value], members));
+        }
+        return modules;
+    }
+
     [Fact]
     public void LanguageFactsPortableModulesEqualTheGuestRuntimeTables()
     {
         var installation = AquariusInstallation.Current;
-        Assert.True(installation is { IsRepository: true }, "Needs the repository checkout (runtime/guest).");
-        var tables = new List<(string[] Names, string[][] Members)>();
-        foreach (string header in new[] { "threads.h", "arrays.h", "hashes.h", "texts.h", "maths.h" }) {
-            string text = File.ReadAllText(Path.Combine(installation!.Root, "runtime", "guest", header), Encoding.UTF8);
-            var module = Regex.Match(text, @"\w+_module_names\[2\]\s*=\s*\{\s*u""([^""]*)""\s*,\s*u""([^""]*)""\s*\}");
-            // A module may declare its functions in several tables (arrays.h: the array functions, then the kernels).
-            var names = Regex.Matches(text, @"\w+_names\[\w+\]\[2\]\s*=\s*\{(.*?)\};", RegexOptions.Singleline);
-            Assert.True(module.Success && names.Count > 0, header);
-            var members = names.SelectMany(n => Regex.Matches(n.Groups[1].Value, @"\{\s*u""([^""]*)""\s*,\s*u""([^""]*)""\s*\}")).Select(m => new[] { m.Groups[1].Value, m.Groups[2].Value }).ToArray();
-            Assert.NotEmpty(members);
-            tables.Add(([module.Groups[1].Value, module.Groups[2].Value], members));
-        }
+        var tables = GuestModules().Select(m => (m.Names, Members: m.Members.Select(f => new[] { f.English, f.Chinese }).ToArray())).ToList();
         Assert.Equal(tables.Count, LanguageFacts.PortableModules.Count);
         foreach (var (table, facts) in tables.Zip(LanguageFacts.PortableModules)) {
             Assert.Equal(table.Names, facts.Names);
@@ -495,20 +518,7 @@ public class LanguageServerTest
     public void PortableFunctionParametersMatchTheGuestRuntimeArities()
     {
         // Every function's parameters (optional ones end in ?) agree with the guest runtime's minimum and maximum arities.
-        var installation = AquariusInstallation.Current;
-        Assert.True(installation is { IsRepository: true }, "Needs the repository checkout (runtime/guest).");
-        var arities = new List<(string Name, int Minimum, int Maximum)>();
-        foreach (string header in new[] { "threads.h", "arrays.h", "hashes.h", "texts.h", "maths.h" }) {
-            string text = File.ReadAllText(Path.Combine(installation!.Root, "runtime", "guest", header), Encoding.UTF8);
-            foreach (Match table in Regex.Matches(text, @"(\w+)_names\[\w+\]\[2\]\s*=\s*\{(.*?)\};", RegexOptions.Singleline)) {
-                int[] Counts(string suffix) => Regex.Match(text, table.Groups[1].Value + @"_" + suffix + @"\[\w+\]\s*=\s*\{([^}]*)\}").Groups[1].Value
-                    .Split(',').Select(int.Parse).ToArray();
-                var names = Regex.Matches(table.Groups[2].Value, @"\{\s*u""([^""]*)""").Select(m => m.Groups[1].Value).ToArray();
-                int[] minimum = Counts("minimum"), maximum = Counts("maximum");
-                Assert.Equal(names.Length, minimum.Length);
-                arities.AddRange(names.Select((n, i) => (n, minimum[i], maximum[i])));
-            }
-        }
+        var arities = GuestModules().SelectMany(m => m.Members.Select(f => (Name: f.English, f.Minimum, f.Maximum))).ToList();
         var members = LanguageFacts.PortableModules.SelectMany(m => m.Members.Where(f => f.Function).Select(f => (Module: m.Names[0], Name: f.Names[0]))).ToArray();
         Assert.Equal(arities.Count, members.Length);
         foreach (var ((name, minimum, maximum), member) in arities.Zip(members)) {

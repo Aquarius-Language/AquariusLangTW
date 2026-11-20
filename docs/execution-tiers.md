@@ -234,6 +234,23 @@ Code quality details, all plain Wasm:
   array on write, so the entry checkpoint no longer reads `Execution.poll`; the entry adapter sends a call made while a
   collection is pending to the generic body, whose entry checkpoint collects.
 
+### Per-operation fallback
+
+An operation the native tier has no code of its own for no longer sends the whole function (or loop region) back to the
+generic tier when its operands are values native code holds. It runs the very helper the generic body would call
+(`rt_index`, `rt_writeIndex`, `rt_hash`, `rt_checkType`, `rt_member`, `rt_add`, ..., and `rt_call` of a member of the
+portable modules) on the runtime's scratch frame (`rt_nativeScratch`): native code writes the operands there as generic
+values, calls the helper, leaves through its error handler when the helper raised an error (with the helper's own
+message), and keeps the result as a value of any type (tag, reference and number in three locals; such values may now
+live in slots too). Only helpers that never call Aquarius code, suspend or collect run this way: hash literals, reads and
+writes; element reads and writes of untyped arrays; members of values of any type; arithmetic and comparisons with a
+value of any type; annotation checks of one (`變數 n: 整數 = 雜湊[k]`, the check widening a number like the generic one);
+and calls of `雜湊` / `Hash`, `字串` / `String` and non-kernel `陣列` / `Array` members, found by builtin id in
+`runtime/guest/modules.def` (the table the runtime builds those modules from). Common cases skip the helper: integer
+arithmetic and comparisons, numeric comparisons, a check the value already passes and a hash read (`rt_nativeHashFind`).
+An `if` tests a value of any type as the generic code does. A typed loop over structs kept in an untyped array runs about
+six times faster than when it fell back to the generic tier.
+
 ## Typed clones of untyped functions (every target)
 
 An untyped function without any annotation whose parameters all have guesses (the static or guessed types of the

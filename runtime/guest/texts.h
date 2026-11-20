@@ -60,19 +60,40 @@ static void format_value(TextBuilder*b,Value v,u32 depth) {
 }
 static Text *to_text(Value v) { TextBuilder b={0};format_value(&b,v,0);return tb_finish(&b); }
 
-/* The String library: ids, bilingual names and arities live only here; the host never implements or lists them. */
+/* The String library: its members' names and arities come from modules.def (which the compiler reads too); the host
+   never implements or lists them. */
 #define TEXT_FIRST_ID 30u
 #define TEXT_COUNT 16u
 static const uint16_t *const text_module_names[2]={u"String",u"字串"};
-static const uint16_t *const text_names[TEXT_COUNT][2]={{u"From",u"轉文字"},{u"Slice",u"切片"},{u"Find",u"尋找"},{u"Contains",u"包含"},{u"StartsWith",u"開頭是"},{u"EndsWith",u"結尾是"},{u"Split",u"分割"},{u"Join",u"合併"},{u"Replace",u"取代"},{u"Trim",u"修剪"},{u"Upper",u"轉大寫"},{u"Lower",u"轉小寫"},{u"Repeat",u"重複"},{u"Code",u"字元碼"},{u"FromCode",u"從字元碼"},{u"ParseInt",u"解析整數"}};
-static const unsigned char text_minimum[TEXT_COUNT]={1,3,2,2,2,2,2,2,3,1,1,1,2,2,1,1};
-static const unsigned char text_maximum[TEXT_COUNT]={1,3,2,2,2,2,2,2,3,1,1,1,2,2,1,1};
+static const uint16_t *const text_names[TEXT_COUNT][2]={
+#define AQUA_TEXT(ENGLISH, CHINESE, MINIMUM, MAXIMUM) {u"" ENGLISH,u"" CHINESE},
+#include "modules.def"
+};
+static const unsigned char text_minimum[]={
+#define AQUA_TEXT(ENGLISH, CHINESE, MINIMUM, MAXIMUM) MINIMUM,
+#include "modules.def"
+};
+static const unsigned char text_maximum[]={
+#define AQUA_TEXT(ENGLISH, CHINESE, MINIMUM, MAXIMUM) MAXIMUM,
+#include "modules.def"
+};
+_Static_assert(sizeof text_minimum==TEXT_COUNT&&sizeof text_maximum==TEXT_COUNT,"TEXT_COUNT differs from modules.def");
 /* Builtin IDs 57..: String functions added after the ids following 45 were taken (the conversions 46..48). */
 #define TEXT_MORE_FIRST_ID 57u
 #define TEXT_MORE_COUNT 2u
-static const uint16_t *const text_more_names[TEXT_MORE_COUNT][2]={{u"ParseNumber",u"解析數字"},{u"ParseLong",u"解析長整數"}};
-static const unsigned char text_more_minimum[TEXT_MORE_COUNT]={1,1};
-static const unsigned char text_more_maximum[TEXT_MORE_COUNT]={1,1};
+static const uint16_t *const text_more_names[TEXT_MORE_COUNT][2]={
+#define AQUA_TEXT_MORE(ENGLISH, CHINESE, MINIMUM, MAXIMUM) {u"" ENGLISH,u"" CHINESE},
+#include "modules.def"
+};
+static const unsigned char text_more_minimum[]={
+#define AQUA_TEXT_MORE(ENGLISH, CHINESE, MINIMUM, MAXIMUM) MINIMUM,
+#include "modules.def"
+};
+static const unsigned char text_more_maximum[]={
+#define AQUA_TEXT_MORE(ENGLISH, CHINESE, MINIMUM, MAXIMUM) MAXIMUM,
+#include "modules.def"
+};
+_Static_assert(sizeof text_more_minimum==TEXT_MORE_COUNT&&sizeof text_more_maximum==TEXT_MORE_COUNT,"TEXT_MORE_COUNT differs from modules.def");
 static Scope *text_library(void) {
     Scope*s=scope(0);s->captured=1;for(u32 i=0;i<TEXT_COUNT;i++)for(u32 j=0;j<2;j++)declare(s,utf16(text_names[i][j]),value(BUILTIN,TEXT_FIRST_ID+i,0));
     for(u32 i=0;i<TEXT_MORE_COUNT;i++)for(u32 j=0;j<2;j++)declare(s,utf16(text_more_names[i][j]),value(BUILTIN,TEXT_MORE_FIRST_ID+i,0));return s;

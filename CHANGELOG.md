@@ -36,6 +36,10 @@ Performance (generic code, every target):
   (`--suite app`): string-key counting 1.5x, integer-key hashes 1.4x and struct updates 1.3x faster than 0.1.9a.
 - A function that creates closures keeps the locals no nested function names in frame slots; only its captured locals
   and parameters stay in its heap scope, so loops beside a closure run about 1.2x faster.
+- Typed functions no longer leave the native tier for hashes, untyped arrays, values of any type or calls of `雜湊` /
+  `Hash`, `字串` / `String` and `陣列` / `Array` members: those operations run the generic code's own helper from native
+  code (same results and error messages). A typed loop over structs in an untyped array runs about 6x faster. The
+  members of those modules are listed once, in `runtime/guest/modules.def`, which the runtime and the compiler read.
 
 ## 0.1.9-alpha
 

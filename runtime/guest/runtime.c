@@ -457,6 +457,9 @@ static void copy_elements(Array*a,u32 at,const Array*b,u32 start,u32 count) {
 #include "arrays.h"
 #include "hashes.h"
 #include "texts.h"
+/* modules.def's first ids are the ones the libraries above use. */
+#define AQUA_FAMILY(FAMILY, FIRST) _Static_assert(FAMILY##_FIRST_ID == FIRST, #FAMILY " first id differs from modules.def");
+#include "modules.def"
 #include "maths.h"
 int rt_nativeStruct(int shape);
 #include "threads.h"
@@ -775,14 +778,34 @@ int rt_nativeFrame(Execution*e,int closure,int pc,int depth) {
 }
 /* A language error raised inside a native function, with the generic runtime's message; the native code then
    returns status 5 through every native activation. function and pc: where (the body's index and instruction). */
+/* code: the index of the message below, or -1 when a generic helper run by native code already set the error. */
 int rt_nativeFailure(Execution*e,int code,int function,int pc) {
     e->error_function=(u32)function+1;e->error_pc=(u32)pc;
+    if(code<0){e->status=3;return 5;}
     static const char *const messages[]={"Integer division by zero / 整數不能除以零。","Integer remainder by zero / 整數不能對零取餘數。",
         "Array index is out of bounds / 陣列索引超出範圍。","Array assignment index is out of bounds.",
         "Cannot access member of NULL","Cannot assign a member of NULL","Array length exceeds the Wasm array limit.",
         "Array size/index must be a nonnegative integer within the Wasm array limit.","Array capacity must be at least its length."};
     e->result=value(ERROR,address(ascii(messages[code])),0);e->status=3;return 5;
 }
+/* Native (typed) code runs an operation it has no code of its own for through the generic helper (rt_index, rt_hash,
+   rt_call of a portable module member, ...) on this scratch frame: it writes the operands at values[0..count), the helper
+   runs as in a generic body, and its result is values[0]. None of those helpers calls Aquarius code, suspends or
+   collects, so one frame serves every native activation. A native function passes its own closure, a region its generic
+   frame: either gives the program, scope and context; function is the body whose constants the helper reads. */
+#define NATIVE_SCRATCH_VALUES 32u
+static _Alignas(16) unsigned char native_scratch[sizeof(Frame)+NATIVE_SCRATCH_VALUES*sizeof(Value)];
+int rt_nativeScratch(Execution*e,int closure,int frame,int function,int count) {
+    Frame*f=(Frame*)native_scratch;Program*p;Scope*s;u32 context;
+    if(closure){Closure*c=pointer((u32)closure);p=c->program;s=c->scope;context=c->context;}
+    else{Frame*g=pointer((u32)frame);p=g->program;s=g->scope;context=g->context;}
+    if((u32)function>=p->count||(u32)count>NATIVE_SCRATCH_VALUES)__builtin_trap();
+    memset(f,0,sizeof(Frame));f->execution=e;f->program=p;f->function=p->functions+function;f->scope=s;f->context=context;
+    f->capacity=NATIVE_SCRATCH_VALUES;f->sp=(u32)count;return (int)address(f);
+}
+/* A hash read of native code (a fallback's inline path): the address of key's value in the hash, or 0 when it has no such
+   key. The caller has checked that the key is usable (a number, a Boolean or a string). */
+int rt_nativeHashFind(int hash,int tag,int ref,double number){Hash*h=pointer((u32)hash);u32 j=hash_find(h,value((u32)tag,(u32)ref,number));return j<h->count?(int)address(&h->pairs[j].value):0;}
 /* An array literal built by native code (an array of any values): it writes every element before anything can collect. */
 int rt_nativeArray(int n){return (int)address(array((u32)n));}
 /* Array.Append (陣列.追加) of native code, like array_call's: the element already has the array's element type (widened

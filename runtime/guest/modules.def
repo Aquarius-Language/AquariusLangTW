@@ -1,0 +1,85 @@
+/* The members of the portable modules 陣列 / Array (with its kernels), 雜湊 / Hash and 字串 / String: the one table the
+   guest runtime builds its name and arity tables from (arrays.h, hashes.h, texts.h; runtime.c checks the first ids) and
+   the C# compiler reads (compiler/AquariusCompiler/wasm/PortableModules.cs), so native code can call a member by its
+   builtin id. A member's id is its family's first id plus its row within the family; append new members at the end of
+   their family. One entry per line:
+     AQUA_FAMILY(FAMILY, first id)   AQUA_<FAMILY>("English", "繁體中文", minimum arguments, maximum arguments)
+   A reader defines the macros it needs before including this file; the others expand to nothing. */
+#ifndef AQUA_FAMILY
+#define AQUA_FAMILY(FAMILY, FIRST)
+#endif
+#ifndef AQUA_ARRAY
+#define AQUA_ARRAY(ENGLISH, CHINESE, MINIMUM, MAXIMUM)
+#endif
+#ifndef AQUA_KERNEL
+#define AQUA_KERNEL(ENGLISH, CHINESE, MINIMUM, MAXIMUM)
+#endif
+#ifndef AQUA_HASH
+#define AQUA_HASH(ENGLISH, CHINESE, MINIMUM, MAXIMUM)
+#endif
+#ifndef AQUA_TEXT
+#define AQUA_TEXT(ENGLISH, CHINESE, MINIMUM, MAXIMUM)
+#endif
+#ifndef AQUA_TEXT_MORE
+#define AQUA_TEXT_MORE(ENGLISH, CHINESE, MINIMUM, MAXIMUM)
+#endif
+AQUA_FAMILY(ARRAY, 6)
+AQUA_ARRAY("Make", "建立", 2, 3)
+AQUA_ARRAY("Len", "長度", 1, 1)
+AQUA_ARRAY("Cap", "容量", 1, 1)
+AQUA_ARRAY("Grow", "擴充", 2, 2)
+AQUA_ARRAY("Append", "追加", 2, 2)
+AQUA_ARRAY("AppendArray", "追加陣列", 2, 2)
+AQUA_ARRAY("Copy", "複製", 2, 5)
+AQUA_ARRAY("Clone", "克隆", 1, 1)
+AQUA_ARRAY("Slice", "切片", 3, 3)
+AQUA_ARRAY("Fill", "填入", 2, 2)
+AQUA_ARRAY("Delete", "刪除", 3, 3)
+AQUA_ARRAY("Reverse", "反轉", 1, 1)
+AQUA_ARRAY("Index", "尋找", 2, 2)
+AQUA_ARRAY("Contains", "包含", 2, 2)
+AQUA_FAMILY(KERNEL, 50)
+AQUA_KERNEL("Sort", "排序", 1, 2)
+AQUA_KERNEL("Sum", "總和", 1, 1)
+AQUA_KERNEL("Min", "最小值", 1, 1)
+AQUA_KERNEL("Max", "最大值", 1, 1)
+AQUA_KERNEL("Map", "映射", 2, 2)
+AQUA_KERNEL("Filter", "篩選", 2, 2)
+AQUA_KERNEL("Reduce", "歸約", 3, 3)
+AQUA_FAMILY(HASH, 20)
+AQUA_HASH("Keys", "鍵列表", 1, 1)
+AQUA_HASH("Values", "值列表", 1, 1)
+AQUA_HASH("Has", "包含鍵", 2, 2)
+AQUA_HASH("Get", "取得", 3, 3)
+AQUA_HASH("Delete", "刪除鍵", 2, 2)
+AQUA_HASH("Len", "長度", 1, 1)
+AQUA_HASH("Clone", "克隆", 1, 1)
+AQUA_HASH("Clear", "清空", 1, 1)
+AQUA_HASH("Merge", "合併", 2, 2)
+AQUA_HASH("Entries", "項目列表", 1, 1)
+AQUA_FAMILY(TEXT, 30)
+AQUA_TEXT("From", "轉文字", 1, 1)
+AQUA_TEXT("Slice", "切片", 3, 3)
+AQUA_TEXT("Find", "尋找", 2, 2)
+AQUA_TEXT("Contains", "包含", 2, 2)
+AQUA_TEXT("StartsWith", "開頭是", 2, 2)
+AQUA_TEXT("EndsWith", "結尾是", 2, 2)
+AQUA_TEXT("Split", "分割", 2, 2)
+AQUA_TEXT("Join", "合併", 2, 2)
+AQUA_TEXT("Replace", "取代", 3, 3)
+AQUA_TEXT("Trim", "修剪", 1, 1)
+AQUA_TEXT("Upper", "轉大寫", 1, 1)
+AQUA_TEXT("Lower", "轉小寫", 1, 1)
+AQUA_TEXT("Repeat", "重複", 2, 2)
+AQUA_TEXT("Code", "字元碼", 2, 2)
+AQUA_TEXT("FromCode", "從字元碼", 1, 1)
+AQUA_TEXT("ParseInt", "解析整數", 1, 1)
+AQUA_FAMILY(TEXT_MORE, 57)
+AQUA_TEXT_MORE("ParseNumber", "解析數字", 1, 1)
+AQUA_TEXT_MORE("ParseLong", "解析長整數", 1, 1)
+#undef AQUA_FAMILY
+#undef AQUA_ARRAY
+#undef AQUA_KERNEL
+#undef AQUA_HASH
+#undef AQUA_TEXT
+#undef AQUA_TEXT_MORE

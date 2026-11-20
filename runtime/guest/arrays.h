@@ -6,13 +6,24 @@ static Text *utf16(const uint16_t *s) {
 static int text_is(Text*t,const uint16_t*s) {
     u32 i=0;while(i<t->length&&s[i]&&t->data[i]==s[i])i++;return i==t->length&&!s[i];
 }
-/* The Array library: ids, bilingual names and arities live only here; the host never implements or lists them. */
+/* The Array library: its members' names and arities come from modules.def (which the compiler reads too); the host never
+   implements or lists them. */
 #define ARRAY_FIRST_ID 6u
 #define ARRAY_COUNT 14u
 static const uint16_t *const array_module_names[2]={u"Array",u"陣列"};
-static const uint16_t *const array_names[ARRAY_COUNT][2]={{u"Make",u"建立"},{u"Len",u"長度"},{u"Cap",u"容量"},{u"Grow",u"擴充"},{u"Append",u"追加"},{u"AppendArray",u"追加陣列"},{u"Copy",u"複製"},{u"Clone",u"克隆"},{u"Slice",u"切片"},{u"Fill",u"填入"},{u"Delete",u"刪除"},{u"Reverse",u"反轉"},{u"Index",u"尋找"},{u"Contains",u"包含"}};
-static const unsigned char array_minimum[ARRAY_COUNT]={2,1,1,2,2,2,2,1,3,2,3,1,2,2};
-static const unsigned char array_maximum[ARRAY_COUNT]={3,1,1,2,2,2,5,1,3,2,3,1,2,2};
+static const uint16_t *const array_names[ARRAY_COUNT][2]={
+#define AQUA_ARRAY(ENGLISH, CHINESE, MINIMUM, MAXIMUM) {u"" ENGLISH,u"" CHINESE},
+#include "modules.def"
+};
+static const unsigned char array_minimum[]={
+#define AQUA_ARRAY(ENGLISH, CHINESE, MINIMUM, MAXIMUM) MINIMUM,
+#include "modules.def"
+};
+static const unsigned char array_maximum[]={
+#define AQUA_ARRAY(ENGLISH, CHINESE, MINIMUM, MAXIMUM) MAXIMUM,
+#include "modules.def"
+};
+_Static_assert(sizeof array_minimum==ARRAY_COUNT&&sizeof array_maximum==ARRAY_COUNT,"ARRAY_COUNT differs from modules.def");
 #define KERNEL_FIRST_ID 50u
 #define KERNEL_COUNT 7u
 static const uint16_t *const kernel_names[KERNEL_COUNT][2];
@@ -96,9 +107,19 @@ static Value array_call(Frame*f,u32 id,Value*args,u32 n) {
    with a comparison function call back into Aquarius, so after checking their arguments they run functions of the guest
    prelude (runtime/guest/prelude.aqua), which the compiler adds to programs that name them (Function.flags bits 8..15):
    their loops are ordinary resumable Aquarius code, so fuel, yields and errors behave as in user code. */
-static const uint16_t *const kernel_names[KERNEL_COUNT][2]={{u"Sort",u"排序"},{u"Sum",u"總和"},{u"Min",u"最小值"},{u"Max",u"最大值"},{u"Map",u"映射"},{u"Filter",u"篩選"},{u"Reduce",u"歸約"}};
-static const unsigned char kernel_minimum[KERNEL_COUNT]={1,1,1,1,2,2,3};
-static const unsigned char kernel_maximum[KERNEL_COUNT]={2,1,1,1,2,2,3};
+static const uint16_t *const kernel_names[KERNEL_COUNT][2]={
+#define AQUA_KERNEL(ENGLISH, CHINESE, MINIMUM, MAXIMUM) {u"" ENGLISH,u"" CHINESE},
+#include "modules.def"
+};
+static const unsigned char kernel_minimum[]={
+#define AQUA_KERNEL(ENGLISH, CHINESE, MINIMUM, MAXIMUM) MINIMUM,
+#include "modules.def"
+};
+static const unsigned char kernel_maximum[]={
+#define AQUA_KERNEL(ENGLISH, CHINESE, MINIMUM, MAXIMUM) MAXIMUM,
+#include "modules.def"
+};
+_Static_assert(sizeof kernel_minimum==KERNEL_COUNT&&sizeof kernel_maximum==KERNEL_COUNT,"KERNEL_COUNT differs from modules.def");
 static void int_sift(int32_t*x,u32 root,u32 n) {
     for(;;){u32 c=root*2+1;if(c>=n)return;if(c+1<n&&x[c+1]>x[c])c++;if(x[root]>=x[c])return;int32_t t=x[root];x[root]=x[c];x[c]=t;root=c;}
 }

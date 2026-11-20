@@ -1,11 +1,22 @@
 /* Builtin IDs 20..29: portable hash library. Included after arrays.h; shares its helpers. */
-/* The Hash library: ids, bilingual names and arities live only here; the host never implements or lists them. */
+/* The Hash library: its members' names and arities come from modules.def (which the compiler reads too); the host never
+   implements or lists them. */
 #define HASH_FIRST_ID 20u
 #define HASH_COUNT 10u
 static const uint16_t *const hash_module_names[2]={u"Hash",u"雜湊"};
-static const uint16_t *const hash_names[HASH_COUNT][2]={{u"Keys",u"鍵列表"},{u"Values",u"值列表"},{u"Has",u"包含鍵"},{u"Get",u"取得"},{u"Delete",u"刪除鍵"},{u"Len",u"長度"},{u"Clone",u"克隆"},{u"Clear",u"清空"},{u"Merge",u"合併"},{u"Entries",u"項目列表"}};
-static const unsigned char hash_minimum[HASH_COUNT]={1,1,2,3,2,1,1,1,2,1};
-static const unsigned char hash_maximum[HASH_COUNT]={1,1,2,3,2,1,1,1,2,1};
+static const uint16_t *const hash_names[HASH_COUNT][2]={
+#define AQUA_HASH(ENGLISH, CHINESE, MINIMUM, MAXIMUM) {u"" ENGLISH,u"" CHINESE},
+#include "modules.def"
+};
+static const unsigned char hash_minimum[]={
+#define AQUA_HASH(ENGLISH, CHINESE, MINIMUM, MAXIMUM) MINIMUM,
+#include "modules.def"
+};
+static const unsigned char hash_maximum[]={
+#define AQUA_HASH(ENGLISH, CHINESE, MINIMUM, MAXIMUM) MAXIMUM,
+#include "modules.def"
+};
+_Static_assert(sizeof hash_minimum==HASH_COUNT&&sizeof hash_maximum==HASH_COUNT,"HASH_COUNT differs from modules.def");
 static Scope *hash_library(void) {
     Scope*s=scope(0);s->captured=1;for(u32 i=0;i<HASH_COUNT;i++)for(u32 j=0;j<2;j++)declare(s,utf16(hash_names[i][j]),value(BUILTIN,HASH_FIRST_ID+i,0));return s;
 }
