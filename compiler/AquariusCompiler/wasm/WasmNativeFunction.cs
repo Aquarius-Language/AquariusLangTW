@@ -511,6 +511,9 @@ internal sealed partial class WasmNativeFunction
             // The operation's generic helper on the scratch frame (see fallbacks): its operands must be values native code can
             // write as generic values (not a merged operand or a compile-time module).
             bool Fallback(string helper, int helperOperand, int count, bool consumes, int want = 0) {
+                // Only fully typed functions: an untyped function's loops run better as speculative regions and JIT variants, which
+                // a clone or region that fell back on values of any type would displace.
+                if (IsRegion || Signature.Clone) return Reject(pc);
                 if (count > ScratchValues || stack.Count < count) return Reject(pc);
                 for (int k = 1; k <= count; k++) if (Top(k) == MixedType || Top(k) >= BuiltinBase && IsModule(Top(k) - BuiltinBase)) return Reject(pc);
                 fallbacks[pc] = (helper, helperOperand, count, consumes, want);
@@ -520,7 +523,7 @@ internal sealed partial class WasmNativeFunction
                 return true;
             }
             bool Store(int slot, int type) {
-                if (slot < 0 || !Value(type) && type != AnyValueType) return Reject(pc);
+                if (slot < 0 || !Value(type) && !(type == AnyValueType && !IsRegion && !Signature.Clone)) return Reject(pc);
                 if (slotTypes[slot] == Unknown) slotTypes[slot] = type;
                 return slotTypes[slot] == type;
             }
@@ -714,7 +717,7 @@ internal sealed partial class WasmNativeFunction
                     work.Enqueue((operand, stack.ToArray())); continue;
                 case IrOperation.JumpIfFalse: case IrOperation.LoopCondition:
                     // An if tests any value's truth (as the generic code does); a loop condition must be a Boolean.
-                    if (Top() != BoolType && !(op.Code == IrOperation.JumpIfFalse && Top() == AnyValueType)) return Reject(pc);
+                    if (Top() != BoolType && !(op.Code == IrOperation.JumpIfFalse && Top() == AnyValueType && !IsRegion && !Signature.Clone)) return Reject(pc);
                     Pop(1); work.Enqueue((operand, stack.ToArray())); break;
                 case IrOperation.Array:
                     // An array literal of native values is built natively (an array of any values, like the generic one).
