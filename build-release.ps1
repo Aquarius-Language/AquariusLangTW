@@ -144,6 +144,7 @@ try {
         [IO.File]::WriteAllText((Join-Path $smoke 'tools.aqua'), "var add = function(a, b) { return a + b; };`n", [Text.UTF8Encoding]::new($false))
         Invoke-Published $aqua @('--help') 'aqua build' $smoke
         $wellplay = Join-Path $package "aqua_wellplay$exe"
+        if ($IsMacOS) { $wellplay = Join-Path $package 'aqua_wellplay.app/Contents/MacOS/aqua_wellplay' }   # a signed .app bundle
         if (Test-Path -LiteralPath $wellplay) {
             Invoke-Published $wellplay @('--version') 'aqua_wellplay' $smoke
             Invoke-Published $aqua @('well', '--version') 'aqua_wellplay' $smoke
