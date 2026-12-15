@@ -39,7 +39,8 @@ function Copy-Folder([string]$Source, [string]$Destination) {
     Copy-Item -LiteralPath $Source -Destination $Destination -Recurse -Force
 }
 # Runtime packs: every installed target (and flavour such as windows-x64-cuda), or the ones named.
-$installed = Join-Path $repository '.native-build/install'
+# They are where build-runtime.ps1 installs them: AQUARIUS_NATIVE_BUILD moves .native-build (toolchain.ps1).
+$installed = Join-Path ($(if ($env:AQUARIUS_NATIVE_BUILD) { $env:AQUARIUS_NATIVE_BUILD } else { Join-Path $repository '.native-build' })) 'install'
 $available = if (Test-Path -LiteralPath $installed) { @(Get-ChildItem -LiteralPath $installed -Directory | ForEach-Object Name) } else { @() }
 if ($Packs.Count) {
     foreach ($pack in $Packs) { if ($available -notcontains $pack) { throw "The $pack runtime pack is not built (scripts/build-runtime.ps1 -Targets $pack)." } }

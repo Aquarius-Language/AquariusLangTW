@@ -19,7 +19,7 @@ public static class CompilerCommandLine {
         "aqua build (main.aqua ... | app.wasm) --target android -o app.apk [--entry main.aqua] [--application-id org.example.app] [--app-name Name] [--orientation landscape|portrait|any] [--keystore file --key-alias name]\n" +
         "aqua build [aqua.toml|project-directory] [--target PLATFORM] [--platform PLATFORM] [-o output] [--locked] [--offline]\n" +
         "aqua build ... --no-debug-info   (any build: leave out the sources and line tables runtime errors use for their location and call stack)\n" +
-        "aqua build (project | main.aqua ... | app.wasm) --target windows|linux|android|web --kind shared[,static,object] -o dist   (native libraries of the 匯出 / export functions; --kind executable builds the usual artifact)\n" +
+        "aqua build (project | main.aqua ... | app.wasm) --target PLATFORM --kind shared[,static,object] -o dist   (native libraries of the 匯出 / export functions on every platform, docs/native-libraries.md; --kind executable builds the usual artifact)\n" +
         "aqua export header (project | main.aqua ... | app.wasm) [-o file.h]\n" +
         "aqua run (app.wasm | main.aqua | project-directory) [--entry main.aqua] [argument ...]\n" +
         "aqua repl\n" + "aqua --version\n" + Tools.Usage + "\n" + BottleCommandLine.Usage + "\n" + LibraryBuilder.Usage + "\n" +

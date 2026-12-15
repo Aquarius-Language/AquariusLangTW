@@ -80,6 +80,18 @@ public class AndroidTargetTest
         return entries;
     }
 
+    [Fact]
+    public void ThePinnedJdkIsFoundWhereItsArchiveKeepsIt()
+    {
+        // The Java binding and Android builds use the pinned JDK when JAVA_HOME names none; macOS's Temurin archive keeps
+        // it in Contents/Home (toolchain.json jdk.<host>.home). Checked where the pin is installed.
+        if (Environment.GetEnvironmentVariable("JAVA_HOME") is { Length: > 0 }) return;
+        if (AquariusInstallation.Current is not { IsRepository: true } installation) return;
+        string toolchains = Path.Combine(Path.GetDirectoryName(installation.RuntimePacks)!, "toolchains");
+        if (!Directory.Exists(toolchains) || Directory.GetDirectories(toolchains, "jdk-*").Length == 0) return;
+        Assert.NotNull(AndroidTools.JavaHome());
+    }
+
     [AndroidFact]
     public void ApkHoldsBothRuntimesTheApplicationLibrariesAndPermissionsAndIsSigned()
     {

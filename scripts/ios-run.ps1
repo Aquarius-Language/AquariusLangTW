@@ -33,21 +33,29 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Building the iOS application failed (exit $LASTEXITCODE)." }
     & xcrun simctl install $simulator.udid $app
     if ($LASTEXITCODE -ne 0) { throw 'Installing the application on the simulator failed.' }
-    # --console-pty stays attached until the application exits; SIMCTL_CHILD_* variables reach the application.
-    $start = [Diagnostics.ProcessStartInfo]::new('xcrun')
-    foreach ($argument in @('simctl', 'launch', '--console-pty', '--terminate-running-process', $simulator.udid, $BundleId)) { $start.ArgumentList.Add($argument) }
-    foreach ($key in $Environment.Keys) { $start.Environment["SIMCTL_CHILD_$key"] = [string]$Environment[$key] }
-    $start.RedirectStandardOutput = $true; $start.RedirectStandardError = $true; $start.UseShellExecute = $false
-    $process = [Diagnostics.Process]::Start($start)
-    $output = $process.StandardOutput.ReadToEndAsync(); $errors = $process.StandardError.ReadToEndAsync()
-    if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
+    # simctl writes the application's standard output and error to files of its own (--stdout/--stderr): --console lost the
+    # output or the exit now and then on CI runners (an empty capture or a timeout), --console-pty merges the two streams.
+    # The files must be in the application's data container, the only host folder the simulated app may write.
+    $container = (& xcrun simctl get_app_container $simulator.udid $BundleId data | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or -not $container) { throw 'Finding the application''s data container failed.' }
+    $outputFile = Join-Path $container 'tmp/aquarius-stdout.txt'; $errorFile = Join-Path $container 'tmp/aquarius-stderr.txt'
+    New-Item -ItemType Directory -Path (Split-Path $outputFile) -Force | Out-Null
+    Remove-Item -LiteralPath $outputFile, $errorFile -Force -ErrorAction SilentlyContinue  # left by a -Keep run
+    # SIMCTL_CHILD_* variables reach the application.
+    foreach ($key in $Environment.Keys) { [Environment]::SetEnvironmentVariable("SIMCTL_CHILD_$key", [string]$Environment[$key]) }
+    $launched = (& xcrun simctl launch "--stdout=$outputFile" "--stderr=$errorFile" --terminate-running-process $simulator.udid $BundleId | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $launched -notmatch ": (\d+)$") { throw "Launching the application failed: $launched" }
+    # Without --console simctl returns at once with "<bundle id>: <pid>"; a simulated application is a process of this
+    # Mac, so its exit is awaited here.
+    $application = Get-Process -Id ([int]$Matches[1]) -ErrorAction SilentlyContinue
+    if ($application -and -not $application.WaitForExit($TimeoutSeconds * 1000)) {
         & xcrun simctl terminate $simulator.udid $BundleId 2>$null | Out-Null
-        $process.WaitForExit()
         throw "The application did not finish within $TimeoutSeconds s."
     }
-    # simctl adds a "<bundle id>: <pid>" line; the rest is the application's output (a pty: CR LF line ends).
-    $lines = @($output.Result.Replace("`r`n", "`n") -split "`n" | Where-Object { $_ -notmatch "^$([regex]::Escape($BundleId)): \d+$" })
-    [Console]::Out.Write($lines -join "`n")
+    # Its standard error (a runtime error's location and call stack) goes to standard error, like the desktop launcher's.
+    $read = { param($path) if (Test-Path -LiteralPath $path) { [IO.File]::ReadAllText($path).Replace("`r`n", "`n") } else { '' } }
+    [Console]::Out.Write((& $read $outputFile))
+    [Console]::Error.Write((& $read $errorFile))
     exit 0
 } finally {
     if (-not $Keep) { & xcrun simctl uninstall $simulator.udid $BundleId 2>$null | Out-Null }

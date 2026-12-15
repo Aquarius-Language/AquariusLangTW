@@ -1,6 +1,8 @@
 # (needs a GPU device) WGPU compute shaders: CreateCompute with uniforms, read_write storage buffers, storage textures
 # written into a render target (2D) and into a volume (3D), a 3D texture read by a second compute shader and sampled by
 # a render shader, and Dispatch with 1, 2 and 3 workgroup counts.
+# The iOS simulator's Metal runs no indirect commands, so there part 5 ends with the error wgpu_compute.ios.expected shows
+# (library tests run iOS only on the simulator).
 var gpu = import("WGPU");
 var device = gpu.CreateDevice();
 

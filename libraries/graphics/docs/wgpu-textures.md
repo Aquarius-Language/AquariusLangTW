@@ -76,7 +76,8 @@ draws the whole vertex buffer `instances` times; `target.DrawIndirect(shader, ve
 draws with four u32 a compute shader wrote into a storage buffer at `offset` floats (vertex count, instance count,
 first vertex, first instance), so GPU culling can decide how many instances are drawn. Vertex shaders read the instance
 as a second parameter: `fn vs_main(input: VertexInput, @builtin(instance_index) instance: u32)`. Storage buffers are
-created with the indirect usage for this.
+created with the indirect usage for this where the device runs indirect commands; on a device that does not (the iOS
+simulator's Metal) storage buffers work without it, and `DrawIndirect` and `DispatchIndirect` fail with an error saying so.
 
 ### 不等待的讀回 / Reading back without waiting
 

@@ -30,6 +30,9 @@ public static class Tools
         string name = OperatingSystem.IsWindows() ? tool + ".exe" : tool;
         string beside = Path.Combine(AppContext.BaseDirectory, name);
         if (File.Exists(beside)) return beside;
+        // macOS executables are signed .app bundles (aqua build --target macos), so a package holds tool.app.
+        string bundle = Path.Combine(AppContext.BaseDirectory, tool + ".app", "Contents", "MacOS", tool);
+        if (OperatingSystem.IsMacOS() && File.Exists(bundle)) return bundle;
         foreach (string folder in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)) {
             string candidate = Path.Combine(folder.Trim('"'), name);
             if (File.Exists(candidate)) return candidate;

@@ -83,7 +83,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $AquaToolchain.Wabt 'bin'))) {
 }
 if ($Targets -match '^android-' -or $Tools -contains 'jdk') {   # Android builds, and the Java binding's tests
     $jdk = $AquaPins.jdk.($AquaToolchain.Platform)
-    Install-Archive ($AquaPins.jdk.base + $jdk.file) $jdk.sha256 $AquaToolchain.Jdk
+    Install-Archive ($AquaPins.jdk.base + $jdk.file) $jdk.sha256 $AquaToolchain.JdkFolder
 }
 foreach ($target in $Targets) {
     if ($target -eq 'web') { continue }
@@ -111,7 +111,7 @@ if ($Tools -contains 'rust' -and -not (Test-Path -LiteralPath (Join-Path $AquaTo
         New-Item -ItemType Directory -Path $staging | Out-Null
         $patterns = if ($part.File -like 'rust-std-*') { @('*/rust-std-*') } else { @('*/rustc/*', '*/cargo/*', '*/rust-std-*') }
         # bsdtar (Windows, macOS) selects members with --include; GNU tar takes wildcard patterns.
-        if ($aquaWindows) { & $AquaToolchain.Tar -xf $archive -C $staging ($patterns | ForEach-Object { '--include', $_ }) }
+        if ($aquaWindows -or $IsMacOS) { & $AquaToolchain.Tar -xf $archive -C $staging ($patterns | ForEach-Object { '--include', $_ }) }
         else { & $AquaToolchain.Tar -xf $archive -C $staging --wildcards @patterns }
         if ($LASTEXITCODE -ne 0) { throw "Could not unpack $archive" }
         foreach ($component in Get-ChildItem -LiteralPath (Get-ChildItem -LiteralPath $staging -Directory)[0].FullName -Directory) {

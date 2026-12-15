@@ -21,6 +21,7 @@ $aquaToolchains = Join-Path $aquaNative 'toolchains'
 $aquaSdk = Join-Path $aquaRepository 'runtime/sdk'
 if (-not (Test-Path -LiteralPath $aquaSdk)) { $aquaSdk = Join-Path $aquaRepository 'sdk' }
 $aquaLlvm = if ($env:AQUARIUS_LLVM) { $env:AQUARIUS_LLVM } else { Join-Path $aquaToolchains $AquaPins.llvm.directory.Replace('{platform}', $aquaPlatform) }
+$aquaJdkFolder = Join-Path $aquaToolchains $AquaPins.jdk.directory.Replace('{platform}', $aquaPlatform)
 $aquaExe = if ($aquaWindows) { '.exe' } else { '' }
 # Windows ships bsdtar in System32; a GNU tar earlier on PATH (Git Bash) reads "C:" as a remote host.
 $aquaTar = if ($aquaWindows) { Join-Path $env:SystemRoot "System32/tar.exe" } else { "tar" }
@@ -42,7 +43,9 @@ $AquaToolchain = [pscustomobject]@{
     Sysroot = Join-Path $aquaToolchains $AquaPins.sysroot.directory
     CompilerRt = Join-Path $aquaToolchains $AquaPins.compilerRt.directory
     MinGW = Join-Path $aquaToolchains $AquaPins.mingw.directory
-    Jdk = Join-Path $aquaToolchains $AquaPins.jdk.directory.Replace('{platform}', $aquaPlatform)
+    # The JDK home: the pin's folder, or its "home" inside it (macOS: Contents/Home).
+    JdkFolder = $aquaJdkFolder
+    Jdk = if ($AquaPins.jdk.$aquaPlatform.home) { Join-Path $aquaJdkFolder $AquaPins.jdk.$aquaPlatform.home } else { $aquaJdkFolder }
     CMake = Join-Path $aquaToolchains "$($AquaPins.cmake.directory.Replace('{platform}', $aquaPlatform))/$($AquaPins.cmake.$aquaPlatform.bin)/cmake$aquaExe"
     Ninja = Join-Path $aquaToolchains "$($AquaPins.ninja.directory.Replace('{platform}', $aquaPlatform))/ninja$aquaExe"
     Wabt = Join-Path $aquaToolchains $AquaPins.wabt.directory.Replace('{platform}', $aquaPlatform)

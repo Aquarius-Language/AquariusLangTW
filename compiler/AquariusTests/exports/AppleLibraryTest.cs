@@ -195,7 +195,9 @@ public class AppleLibraryTest
             Assert.Equal(EmbedTable.Symbols(Context("macos")).Select(s => "_" + s).Order(), exported);
             Assert.Equal(0, Tool("/usr/bin/codesign", "--verify", "--strict", dylib).ExitCode);
             foreach (string file in new[] { "lib/libgeometry.a", "lib/geometry.o" }) {
-                var globals = Tool("/usr/bin/nm", "-gU", "-j", Path.Combine(root, file)).Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Order();
+                // An archive lists each member as "name.o:" before its symbols, as scripts/test-exports.ps1 also skips.
+                var globals = Tool("/usr/bin/nm", "-gU", "-j", Path.Combine(root, file)).Output.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                    .Where(line => !line.EndsWith(':')).Order();
                 Assert.Equal(EmbedTable.Symbols(Context("macos")).Select(s => "_" + s).Order(), globals);
             }
             Assert.True(File.Exists(Path.Combine(root, "include", "module.modulemap")));

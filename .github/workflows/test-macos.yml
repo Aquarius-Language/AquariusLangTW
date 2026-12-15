@@ -42,7 +42,8 @@ jobs:
         if: failure()
         run: |
           xcrun simctl spawn booted log show --last 30m --style compact --predicate 'process BEGINSWITH "Run" OR process BEGINSWITH "AquariusTest" OR eventMessage CONTAINS "org.aquariuslang"' | tail -n 300 || true
-          ls -t ~/Library/Logs/DiagnosticReports | head -n 5 | while read -r report; do echo "== $report"; head -n 80 ~/Library/Logs/DiagnosticReports/"$report"; done
+          # The newest five reports (files only: the folder also holds Retired/ and other directories).
+          find ~/Library/Logs/DiagnosticReports -maxdepth 1 -type f -exec ls -t {} + | head -n 5 | while read -r report; do echo "== $report"; head -n 80 "$report"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

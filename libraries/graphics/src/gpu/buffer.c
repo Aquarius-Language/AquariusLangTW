@@ -30,9 +30,10 @@ gpu_buffer *gpu_buffer_create(gpu_device *device, const float *values, int lengt
     b->link.next = b->link.previous = &b->link;
     b->length = length;
     b->vertex = vertex;
-    /* Storage buffers can also hold indirect draw arguments a compute shader wrote (DrawIndirect). */
+    /* Storage buffers can also hold indirect draw arguments a compute shader wrote (DrawIndirect), where the device can. */
     /* Vertex buffers can also be read by compute shaders (SetBuffer), e.g. to copy skinned vertices elsewhere. */
-    WGPUBufferUsage usage = vertex ? WGPUBufferUsage_Vertex | WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc : WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_Indirect;
+    WGPUBufferUsage usage = vertex ? WGPUBufferUsage_Vertex | WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc
+                                   : WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | (gpu_device_indirect(device) ? WGPUBufferUsage_Indirect : 0);
     b->handle = gpu_device_buffer(device, size, usage, values);
     gpu_device_link(device, &b->link, GPU_BUFFER);
     const char *failure = gpu_device_take_error(device);

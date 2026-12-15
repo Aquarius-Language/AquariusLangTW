@@ -11,7 +11,7 @@
 #   - on Linux, the C and C++ consumers again under AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer;
 #   - with -Android, on the connected device or emulator: the Java and Kotlin consumers (dexed, run with app_process),
 #     and an audit of the .so (exports, dependencies, 16 KB pages) and the .aar;
-#   - on a Mac (not verified yet: written before a Mac could run it): the Swift consumer, the install names and ad hoc
+#   - on a Mac (passes on macOS 26 with Xcode 27.2 and its iOS simulator): the Swift consumer, the install names and ad hoc
 #     signatures of the dylib and of a framework package, and iOS: the xcframeworks of the device and simulator slices
 #     (Info.plist, install names, platforms, exports) and the Swift, C, C++ and Rust consumers on an iOS simulator.
 #   scripts/test-exports.ps1 [-Android]           # this host's target (windows-x64 here; linux-x64 in WSL or on Linux;
@@ -81,9 +81,10 @@ foreach ($name in 'geometry', 'counter', 'shapes', 'services') {
     $libraries[$name] = Join-Path $Work "$name/$($target.name)"
 }
 Pass "build geometry, counter, services (default libraries) and the [library] shapes as $($kinds -join ', ') for $($target.name)"
-# A project with [export] still builds its executable when asked to.
-$executable = Join-Path $Work ('geometry-app' + $AquaToolchain.Exe)
+# A project with [export] still builds its executable when asked to (on macOS a signed .app bundle).
+$executable = Join-Path $Work $(if ($apple) { 'geometry-app.app' } else { 'geometry-app' + $AquaToolchain.Exe })
 Invoke-Checked $Dotnet @($Compiler, 'build', (Join-Path $tests 'geometry'), '--target', $platform, '--kind', 'executable', '-o', $executable) | Out-Null
+if ($apple) { $executable = Join-Path $executable 'Contents/MacOS/geometry-app' }
 Compare-Output 'executable of a project with [export] (--kind executable)' (Invoke-Program $executable) ''
 
 # ---- The consumers, as any program would build them ----
