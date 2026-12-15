@@ -32,7 +32,8 @@ install_archive() { # url sha256 destination: an archive with one top-level fold
         *) tar -xf "$archive" -C "$staging" ;;
     esac
     mkdir -p "$(dirname "$destination")"
-    if [ "$(ls -A "$staging" | wc -l)" = 1 ] && [ -d "$staging/$(ls -A "$staging")" ]; then mv "$staging"/* "$destination"; rmdir "$staging"
+    # macOS wc pads its count with spaces: compare it as a number.
+    if [ "$(ls -A "$staging" | wc -l)" -eq 1 ] &&[ -d "$staging/$(ls -A "$staging")" ]; then mv "$staging"/* "$destination"; rmdir "$staging"
     else mv "$staging" "$destination"; fi
     rm -f "$archive"
 }

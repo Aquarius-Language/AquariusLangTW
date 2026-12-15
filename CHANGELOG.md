@@ -14,6 +14,10 @@ Build:
   system's `tar.exe` (a GNU `tar` earlier on `PATH`, such as Git Bash's, read `C:` as a remote host). The
   ahead-of-time library is built before the executable, so a failed build no longer leaves an executable that cannot
   start.
+- On macOS a fresh toolchain install (`scripts/install-toolchain.sh`, which `aqua build --optimize` runs on first use)
+  no longer nests every archive one folder deeper (macOS `wc` pads its count with spaces), which left CMake missing.
+- `scripts/publish-cli.ps1` takes the runtime packs from `AQUARIUS_NATIVE_BUILD` when it is set, where
+  `build-runtime.ps1` installs them.
 - `scripts/publish-cli.ps1 -NativeAot` (and `build-release.ps1 -NativeAot`) publishes the compiler with .NET Native AOT:
   one native `aqua` executable that starts without loading .NET, so every command starts about 40 ms sooner and
   `aqua build` of a small program finishes about 4 times sooner. On Windows it needs Visual Studio's C++ build tools,
