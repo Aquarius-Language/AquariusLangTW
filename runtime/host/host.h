@@ -176,6 +176,8 @@ struct aqua_runtime {
     uint32_t *refs_free; uint32_t refs_free_count;
     double start_ms;
     int exit_code; bool finished, exiting;
+    bool exit_requested;             /* System.Exit / 系統.結束 ended the program: its code stands, nothing is reported */
+    aqua_pending *exit_pending;      /* the call of System.Exit the ending execution waits in forever (system.c) */
     bool out_of_memory;               /* the guest heap could not grow: the trap that follows is reported as that */
 #define OUT_OF_MEMORY_MESSAGE "Out of memory: the program's WebAssembly memory cannot grow any further (it holds at most 2 GiB)."
     uint32_t entry_module;           /* the module runtime_start ran */

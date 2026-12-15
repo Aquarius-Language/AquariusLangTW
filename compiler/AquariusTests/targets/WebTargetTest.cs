@@ -193,6 +193,7 @@ public class WebTargetTest
             await page.waitForFunction(() => ['finished', 'failed'].includes(window.aquarius?.state?.status), null, { timeout: 60000 });
             const state = await page.evaluate(() => window.aquarius.state);
             for (const line of state.lines) console.log(line);
+            for (const line of state.errors ?? []) console.error(line);
             console.error('[memory]', await page.evaluate(() => Math.round((window.__applicationMemory?.buffer.byteLength ?? 0) / 1048576)));
             code = state.status === 'finished' ? state.exitCode : 3;
         } catch (error) { console.error(error.message); }
@@ -313,6 +314,24 @@ public class WebTargetTest
         Assert.True(result.ExitCode == 0, result.Output + result.Error);
         Assert.Equal("2 500000 124750000 524284\n", result.Output);
         Assert.Equal(result.Output, WasmTestHost.Output(source));
+    }
+
+    [WebFact]
+    public void SystemExitOnlyLogsOnTheWebAndTheProgramContinues()
+    {
+        // A page cannot close itself: System.Exit writes that it is not supported and returns (docs/system.md).
+        if (Node() is not { } node || Playwright() is not { } playwright) return;
+        using var t = new TestFolder();
+        string wasm = Compile(t, new Dictionary<string, string> { ["main.aqua"] = "print(\"before\"); System.Exit(3); 系統.結束(); print(\"after\");" });
+        string site = t.FilePath("site");
+        new WebTarget().Build(new WasmBuildRequest(wasm, site));
+        var result = Processes.Run(node, t.Path, [t.Write("run-site.mjs", RunSite), site, playwright], timeoutMs: 120_000);
+        if (result.ExitCode == 4) return; // No Chromium for Playwright on this machine.
+        Assert.True(result.ExitCode == 0, result.Output + result.Error);
+        Assert.Equal("before\nafter\n", result.Output);
+        // One notice per call on standard error, which the page keeps apart from the output.
+        Assert.StartsWith("System.Exit / 系統.結束 is not supported on the web (exit code 3 ignored); the program continues.\n"
+            + "System.Exit / 系統.結束 is not supported on the web (exit code 0 ignored); the program continues.\n", result.Error);
     }
 
     [WebFact]

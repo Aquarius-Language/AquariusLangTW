@@ -267,6 +267,8 @@ follow their library's API.
 `currentTime()` / `目前時間()` returns monotonic double milliseconds for elapsed
 time measurements; subtract two readings and divide by `1000.0d` for seconds.
 `currentDate()` / `目前日期()` returns the host's local date as `yyyy-MM-dd`.
+`System.Exit(code?)` / `系統.結束(代碼?)` ends the program on desktop and mobile; on the web it
+only logs that it is not supported ([System module](docs/system.md)).
 `typeOf(value)` / `型別(值)` returns stable tags such as `integer`, `double`,
 `string`, `array`, `hash` and `null`.
 See the [language guide](compiler/AquariusCompiler/LANGUAGE.md) for detailed semantics.

@@ -44,6 +44,15 @@ Performance (generic code, every target):
   and allocation right after a collection carves the free run without leaving the inline path (string-key counting
   about 10% and binary trees about 5 to 10% faster).
 
+Core library:
+
+- New `System` / `系統` module, available everywhere without an import: `System.Exit(code?)` / `系統.結束(代碼?)`
+  (also `System.exit`) ends the program with the exit code (0 when left out) on desktop (Windows, Linux, macOS) and
+  mobile (Android, iOS). Nothing after the call runs; the runtime stops its loop and ends as a finished program does
+  (libraries released, windows closed, output flushed), with no error reported. On the web and inside native library
+  outputs it does not fail: it writes "System.Exit / 系統.結束 is not supported ..." to standard error and the program
+  continues. See [the System module](docs/system.md).
+
 ## 0.1.9-alpha
 
 The first alpha of 0.1.9 (written "0.1.9a" in prose; `0.1.9-alpha` wherever a semantic version is read). A project's

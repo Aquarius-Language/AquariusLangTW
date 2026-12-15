@@ -34,6 +34,7 @@ static void unlist(aqua_runtime *rt, promise *p) {
 }
 
 static void report(aqua_runtime *rt, promise *p) {
+    if (rt->exit_requested) return; /* System.Exit chose how the program ends */
     char *reason = format_value(rt, aqua_ref_value(rt, p->value));
     char line[2304];
     int n = snprintf(line, sizeof line, "未處理的承諾拒絕 / Unhandled promise rejection: %s\n", reason);

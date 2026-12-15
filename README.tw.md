@@ -248,6 +248,8 @@ var flags: bool[] = Array.Make(10, true);
 ```
 
 除以 `1000.0d` 可換算成秒。時鐘起點由執行平台決定，不是日期或 Unix 時間戳記。
+核心內建的 `系統.結束(代碼?)`／`System.Exit(code?)` 會以結束代碼（省略時為 0）結束程式，適用於桌面與行動平台；
+在網頁上不會出錯，只會記錄一行「不支援」的訊息並繼續執行（見 [系統模組](docs/system.md)）。
 `型別(值)`／`typeOf(value)` 回傳 `integer`、`double`、`string`、`array`、`hash`、`null` 等型別標記，
 方便處理 JSON 等動態資料，例如 `如果 (型別(資料["錯誤"]) == "hash") { ... }`。
 詳細語意見 [語言核心指南](compiler/AquariusCompiler/LANGUAGE.md)，名稱對照見
