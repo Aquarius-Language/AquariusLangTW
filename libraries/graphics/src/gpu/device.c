@@ -90,6 +90,7 @@ struct gpu_device {
     uint64_t frame;
     double period;
     uint64_t max_buffer_bytes;      /* what the device was created with (gpu_device_max_buffer_bytes) */
+    bool indirect;                  /* buffers may carry indirect draw arguments (gpu_device_indirect) */
     WGPUCommandEncoder pending;     /* compute dispatches not submitted yet (gpu_device_compute_encoder) */
     gpu_profile_entry results[PROFILE_LABELS]; int result_count; double result_span; uint64_t result_frame;
     /* creation */
@@ -370,6 +371,7 @@ void gpu_device_submit(gpu_device *d, WGPUCommandEncoder encoder) {
 
 bool gpu_profile_supported(const gpu_device *d) { return d->timestamps; }
 uint64_t gpu_device_max_buffer_bytes(const gpu_device *d) { return d->max_buffer_bytes ? d->max_buffer_bytes : 64u * 1024 * 1024; }
+bool gpu_device_indirect(const gpu_device *d) { return d->indirect; }
 
 bool gpu_profile_set(gpu_device *d, bool enabled) {
     if (!enabled) { d->profiling = false; return false; }
@@ -576,6 +578,14 @@ static void on_device(WGPURequestDeviceStatus status, WGPUDevice device, WGPUStr
     }
     d->device = device;
     d->queue = wgpuDeviceGetQueue(device);
+    /* Indirect draws (DrawIndirect) need the device to run them: WebGPU requires it, but some native devices lack it (the
+       iOS simulator's Metal), and there a buffer that asks for indirect use fails validation. A probe buffer decides
+       whether storage buffers carry that use; its error, if any, is taken here and never reported. */
+    WGPUBufferDescriptor probe = WGPU_BUFFER_DESCRIPTOR_INIT;
+    probe.size = 16; probe.usage = WGPUBufferUsage_Storage | WGPUBufferUsage_Indirect;
+    WGPUBuffer probed = wgpuDeviceCreateBuffer(device, &probe);
+    d->indirect = gpu_device_take_error(d) == NULL;
+    if (probed) wgpuBufferRelease(probed);
     WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
 #if defined(AQUA_OS_WEB)
     snprintf(d->backend, sizeof d->backend, "webgpu");

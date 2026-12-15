@@ -387,6 +387,7 @@ bool gpu_target_draw_instances(gpu_target *t, gpu_shader *shader, gpu_buffer *ve
     if (gpu_shader_device(shader) != d || (vertices && gpu_buffer_device(vertices) != d)) { snprintf(error, error_size, "wgpu resources must belong to the same device."); return false; }
     if (vertices && gpu_buffer_released(vertices)) { snprintf(error, error_size, "wgpu vertex buffer has been disposed."); return false; }
     if (indirect && (gpu_buffer_released(indirect) || gpu_buffer_device(indirect) != d)) { snprintf(error, error_size, "The indirect arguments buffer is disposed or from another device."); return false; }
+    if (indirect && !gpu_device_indirect(d)) { snprintf(error, error_size, "This GPU cannot draw with indirect arguments (DrawIndirect)."); return false; }
     WGPUBindGroup textures = gpu_shader_texture_group(shader, t, error, error_size);
     if (!textures) return false;
     WGPURenderPipeline pipeline = gpu_shader_pipeline(shader, 4, t->state.blend, t->state.depth, t->samples, 0, t->format, t->colors, t->state.cull, vertices != NULL, error, error_size);

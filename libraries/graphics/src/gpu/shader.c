@@ -675,6 +675,7 @@ bool gpu_shader_dispatch(gpu_shader *s, uint32_t x, uint32_t y, uint32_t z, char
 bool gpu_shader_dispatch_indirect(gpu_shader *s, gpu_buffer *arguments, uint64_t offset, char *error, size_t error_size) {
     if (!s->compute || s->released || !s->compute_pipeline) { snprintf(error, error_size, "Not a live compute shader."); return false; }
     gpu_device *d = s->link.device;
+    if (!gpu_device_indirect(d)) { snprintf(error, error_size, "This GPU cannot dispatch with indirect arguments (DispatchIndirect)."); return false; }
     WGPUBindGroup textures = gpu_shader_texture_group(s, NULL, error, error_size);
     if (!textures) return false;
     uint32_t user_offset = 0;

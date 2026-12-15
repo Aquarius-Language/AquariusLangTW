@@ -108,6 +108,7 @@ void gpu_device_submit_pending(gpu_device *device);
 /* The largest storage buffer this device binds, in bytes: the adapter's limit, at most 1 GiB (64 MiB before the device
    exists). */
 uint64_t gpu_device_max_buffer_bytes(const gpu_device *device);
+bool gpu_device_indirect(const gpu_device *device);       /* buffers can hold indirect draw arguments */
 /* Records an uncaptured-style error for the next check (used when an operation fails on our side). */
 void gpu_device_error(gpu_device *device, const char *message);
 

@@ -36,6 +36,9 @@ Tests:
   library tests compare: the web page keeps standard error apart (`window.aquarius.state.errors`) and `web-run.mjs` and
   `android-run.ps1` print it on standard error, like the desktop launcher.
 - `graphics/wgpu_compute` samples a value that is a whole number on every GPU (it read 127 or 128).
+- WGPU storage buffers work on the iOS simulator: they ask for the indirect usage only where the device runs indirect
+  commands (a probe buffer at device creation decides; the simulator's Metal has none, and every `CreateBuffer` failed
+  validation there since `DrawIndirect` came). `DrawIndirect` and `DispatchIndirect` say so on such a device.
 - iOS simulator runs (`scripts/ios-run.ps1`) keep standard error apart from the output, like the desktop launcher, the
   web and Android: a runtime error's location and call stack no longer mix into the output the library tests compare.
 
