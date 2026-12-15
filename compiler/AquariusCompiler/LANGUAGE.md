@@ -279,6 +279,14 @@ The clock is unaffected by wall-clock corrections; precision depends on the host
 local calendar date as `yyyy-MM-dd`. Use it for due dates and calendar comparisons;
 use `目前時間()` for elapsed durations. It is available on desktop and browser hosts.
 
+## Ending the program
+
+`系統.結束(代碼?)` / `System.Exit(code?)` (also `System.exit`) ends the program with an integer exit code, 0 when left
+out. The module is part of the core library, so it needs no import. Nothing after the call runs, other tasks and
+timers stop, and the platform closes windows and flushes output as when the program ends by itself; it is never
+reported as an error. On the web and inside native library outputs, which cannot end their process, it writes a line
+saying it is not supported and the program continues. See [the System module](../../docs/system.md).
+
 ## Inspecting value types
 
 `參數個數(函式)` / `arityOf(function)` gives the number of parameters a script function (or an async function)

@@ -403,6 +403,7 @@ void runtime_destroy(aqua_runtime *rt) {
     platform_runtime_closing(rt);
     engine_destroy(rt->engine);
     for (task *t = rt->tasks; t;) { task *next = t->next; free(t); t = next; }
+    free(rt->exit_pending);
     for (timer *t = rt->timers; t;) { timer *next = t->next; free(t); t = next; }
     for (posted *p = rt->posts; p;) { posted *next = p->next; free(p); p = next; }
     for (uint32_t i = 0; i < rt->context_count; i++) { free(rt->contexts[i].script); free(rt->contexts[i].directory); }

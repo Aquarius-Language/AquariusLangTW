@@ -246,6 +246,7 @@ static void snippet(text *t, style st, const debug_module *m, uint32_t start, ui
 }
 
 void diagnostics_report(aqua_runtime *rt, aqua_value result) {
+    if (rt->exit_requested) return; /* System.Exit chose how the program ends: what it interrupted is not an error */
     char *message = format_value(rt, result);
     bool out_colour = result.type == AQUA_ERROR && colours(1);
     style so = style_for(out_colour);

@@ -121,6 +121,7 @@ extern aqua_class *thread_class; /* runtime/host/threads.c or threads_web.c */
 void thread_finalize(aqua_runtime *rt, void *data);
 void image_library(aqua_library *library);         /* runtime/host/image.c */
 void window_object_library(aqua_library *library); /* runtime/host/window_object.c */
+void system_library(aqua_library *library);        /* runtime/host/system.c */
 
 void core_library(aqua_library *library) {
     aqua_class *globals = aqua_define_class(library, "globals", NULL);
@@ -142,6 +143,7 @@ void core_library(aqua_library *library) {
     promise_library(library, globals);
     image_library(library);
     window_object_library(library);
+    system_library(library);
     /* Portable builtins: the guest runtime executes these ids itself (runtime/guest/runtime.c rt_call). */
     static const char *const portable[] = {"len|長度", "last|最後一個", "rest|其餘", "push|加入", "floodFill|區域填色"};
     for (uint32_t i = 0; i < 5; i++) { aqua_value token = {AQUA_BUILTIN, i + 1, 0}; class_define_value(globals, portable[i], token); }

@@ -36,7 +36,8 @@ void task_finish(aqua_runtime *rt, task *t, bool ok, aqua_value result) {
     else if (!ok && !rt->finished) {
         /* A failing callback nobody waits for ends the application, like a failing script. */
         diagnostics_report(rt, result);
-        rt->exit_code = 1; rt->exiting = true;
+        if (!rt->exit_requested) rt->exit_code = 1;
+        rt->exiting = true;
     }
     aqua_release(rt, keep);
 }
@@ -80,14 +81,12 @@ static void process_posts(aqua_runtime *rt) {
     while (ordered) { posted *next = ordered->next; ordered->run(rt, ordered->data); free(ordered); ordered = next; }
 }
 
-#if defined(AQUA_OS_WEB)
 /* A deferred call nobody waits for any more; aqua_resolve frees it when the library settles it. */
 static void abandon(aqua_pending *pending) {
     if (!pending) return;
     pending->task = NULL;
     pending->abandoned = true;
 }
-#endif
 
 /* Runs a task that is not on the loop's list until it finishes. Waiting for a deferred result is allowed natively,
    where the platform keeps delivering posted work; the web cannot block its only thread. */
@@ -104,7 +103,14 @@ static bool run_to_end(aqua_runtime *rt, task *t) {
         task_finish(rt, t, false, host_error(rt, "This call cannot wait for an asynchronous operation on the web; call it from the main script or an event handler."));
         return false;
 #else
-        while (t->pending) { process_posts(rt); if (t->pending) platform_wait(rt, 50); }
+        while (t->pending && !rt->exiting) { process_posts(rt); if (t->pending) platform_wait(rt, 50); }
+        if (t->pending) {
+            /* The program is ending (System.Exit, or a failure elsewhere) while this call waits: it ends here too. */
+            abandon(t->pending);
+            t->pending = NULL;
+            task_finish(rt, t, false, host_error(rt, "The program is exiting."));
+            return false;
+        }
 #endif
     }
     return !t->failed;
@@ -144,7 +150,8 @@ bool aqua_invoke(aqua_runtime *rt, aqua_value function, const aqua_value *argume
                 pending = NULL;
             }
 #else
-            while (!pending->settled) { process_posts(rt); if (!pending->settled) platform_wait(rt, 50); }
+            while (!pending->settled && !rt->exiting) { process_posts(rt); if (!pending->settled) platform_wait(rt, 50); }
+            if (!pending->settled) { outcome = host_error(rt, "The program is exiting."); abandon(pending); pending = NULL; }
 #endif
             if (pending) { outcome = pending->result; aqua_release(rt, pending->result_ref); free(pending); }
         }
@@ -257,7 +264,7 @@ static void main_done(aqua_runtime *rt, bool ok, aqua_value result, void *data) 
     (void)data;
     /* The script's final value is shown like print shows it; nothing for a final declaration or print. */
     if (result.type != AQUA_VOID) diagnostics_report(rt, result);
-    if (!ok) { rt->exit_code = 1; rt->exiting = true; }
+    if (!ok) { if (!rt->exit_requested) rt->exit_code = 1; rt->exiting = true; }
     rt->finished = true;
 }
 

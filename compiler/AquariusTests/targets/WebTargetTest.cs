@@ -316,6 +316,21 @@ public class WebTargetTest
     }
 
     [WebFact]
+    public void SystemExitOnlyLogsOnTheWebAndTheProgramContinues()
+    {
+        // A page cannot close itself: System.Exit writes that it is not supported and returns (docs/system.md).
+        if (Node() is not { } node || Playwright() is not { } playwright) return;
+        using var t = new TestFolder();
+        string wasm = Compile(t, new Dictionary<string, string> { ["main.aqua"] = "print(\"before\"); System.Exit(3); 系統.結束(); print(\"after\");" });
+        string site = t.FilePath("site");
+        new WebTarget().Build(new WasmBuildRequest(wasm, site));
+        var result = Processes.Run(node, t.Path, [t.Write("run-site.mjs", RunSite), site, playwright], timeoutMs: 120_000);
+        if (result.ExitCode == 4) return; // No Chromium for Playwright on this machine.
+        Assert.True(result.ExitCode == 0, result.Output + result.Error);
+        Assert.Equal("before\nafter\n", result.Output);
+    }
+
+    [WebFact]
     public void RepeatedLargeTextsKeepTheMemoryBounded()
     {
         // A notebook frontend's pattern: multi-megabyte texts (Base64 images in JSON) pass through native code again and
