@@ -327,7 +327,11 @@ public class WebTargetTest
         var result = Processes.Run(node, t.Path, [t.Write("run-site.mjs", RunSite), site, playwright], timeoutMs: 120_000);
         if (result.ExitCode == 4) return; // No Chromium for Playwright on this machine.
         Assert.True(result.ExitCode == 0, result.Output + result.Error);
-        Assert.Equal("before\nafter\n", result.Output);
+        // The page's terminal shows standard error too: one notice per call, then the program goes on.
+        Assert.Equal("before\n"
+            + "System.Exit / 系統.結束 is not supported on the web (exit code 3 ignored); the program continues.\n"
+            + "System.Exit / 系統.結束 is not supported on the web (exit code 0 ignored); the program continues.\n"
+            + "after\n", result.Output);
     }
 
     [WebFact]

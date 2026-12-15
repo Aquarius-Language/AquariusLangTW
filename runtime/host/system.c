@@ -33,7 +33,16 @@ static void system_exit(aqua_call *call) {
 #endif
 }
 
-void system_library(aqua_library *library) {
-    aqua_class *system = aqua_define_module(library, "System|系統");
-    aqua_define_function(system, "Exit|exit|結束", system_exit, "|i");
+static aqua_class *system_module;
+
+/* `System` / `系統` by name, like `Promise`: the module without an import. */
+static void system_global(aqua_call *call) {
+    aqua_value module = {AQUA_NATIVE, module_handle(aqua_call_runtime(call), system_module), 0};
+    aqua_return(call, module);
+}
+
+void system_library(aqua_library *library, aqua_class *globals) {
+    system_module = aqua_define_module(library, "System|系統");
+    aqua_define_function(system_module, "Exit|exit|結束", system_exit, "|i");
+    aqua_define_property(globals, "System|系統", system_global);
 }
