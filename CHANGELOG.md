@@ -20,6 +20,8 @@ Build:
   `build-runtime.ps1` installs them.
 - On macOS `aqua well` finds `aqua_wellplay.app` beside `aqua` (the package holds the signed bundle; with the
   aqua_wellplay commit that builds it, `scripts/publish-cli.ps1` no longer fails on a Mac).
+- On macOS the Java binding of a native library output (and every script) finds the pinned JDK: its archive keeps it
+  in `Contents/Home` (`toolchain.json` `jdk.macos-arm64.home`), not at the top of its folder.
 - `scripts/publish-cli.ps1 -NativeAot` (and `build-release.ps1 -NativeAot`) publishes the compiler with .NET Native AOT:
   one native `aqua` executable that starts without loading .NET, so every command starts about 40 ms sooner and
   `aqua build` of a small program finishes about 4 times sooner. On Windows it needs Visual Studio's C++ build tools,

@@ -83,7 +83,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $AquaToolchain.Wabt 'bin'))) {
 }
 if ($Targets -match '^android-' -or $Tools -contains 'jdk') {   # Android builds, and the Java binding's tests
     $jdk = $AquaPins.jdk.($AquaToolchain.Platform)
-    Install-Archive ($AquaPins.jdk.base + $jdk.file) $jdk.sha256 $AquaToolchain.Jdk
+    Install-Archive ($AquaPins.jdk.base + $jdk.file) $jdk.sha256 $AquaToolchain.JdkFolder
 }
 foreach ($target in $Targets) {
     if ($target -eq 'web') { continue }

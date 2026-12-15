@@ -95,13 +95,13 @@
     "buildTools": "36.0.0"
   },
   "jdk": {
-    "comment": "Temurin JDK for compiling the Android activity shim (javac) and running d8 and apksigner.",
+    "comment": "Temurin JDK for compiling the Android activity shim (javac) and running d8 and apksigner. home: where the JDK (bin/, lib/) is inside the folder, when not at its top (the macOS archive is a Contents/Home bundle).",
     "version": "21.0.12.1+1",
     "directory": "jdk-21.0.12.1+1-{platform}",
     "base": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.12.1%2B1/",
     "windows-x64": { "file": "OpenJDK21U-jdk_x64_windows_hotspot_21.0.12.1_1.zip", "sha256": "f9d6e191ab098c0d416e7d588a24420a8621cd2f4720dab2459b8b7b2d2d8b4e" },
     "linux-x64": { "file": "OpenJDK21U-jdk_x64_linux_hotspot_21.0.12.1_1.tar.gz", "sha256": "ce79869e1307ed8ee1e2baa86a412b1eb5b75d10a01006d788a6f968bcfaee94" },
-    "macos-arm64": { "file": "OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.12.1_1.tar.gz", "sha256": "3623232f33a9c3baadf304480b2535f9a3cba8a58d42ecbb438ba267315d9998" }
+    "macos-arm64": { "file": "OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.12.1_1.tar.gz", "sha256": "3623232f33a9c3baadf304480b2535f9a3cba8a58d42ecbb438ba267315d9998", "home": "Contents/Home" }
   },
   "sdks": {
     "wasmtime": {

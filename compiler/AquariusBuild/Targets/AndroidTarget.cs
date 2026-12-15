@@ -163,8 +163,11 @@ internal sealed record AndroidTools(string Aapt2, string Zipalign, string Apksig
             var android = json.RootElement.GetProperty("androidSdk");
             string? jdk = json.RootElement.TryGetProperty("jdk", out var pin) ? pin.GetProperty("directory").GetString() : null;
             string host = AquariusInstallation.HostPlatform;
+            // The JDK home inside the folder when the archive does not put it at the top (macOS: Contents/Home).
+            string home = pin.ValueKind == JsonValueKind.Object && pin.TryGetProperty(host, out var platform) && platform.TryGetProperty("home", out var inside)
+                ? inside.GetString() ?? "" : "";
             return (android.GetProperty("buildTools").GetString(), android.GetProperty("platform").ToString(),
-                jdk == null ? null : Path.Combine(Path.GetDirectoryName(repository.RuntimePacks)!, "toolchains", jdk.Replace("{platform}", host)));
+                jdk == null ? null : Path.Combine(Path.GetDirectoryName(repository.RuntimePacks)!, "toolchains", jdk.Replace("{platform}", host), home));
         } catch (Exception e) when (e is IOException or JsonException or KeyNotFoundException or InvalidOperationException) { return (null, null, null); }
     }
 
