@@ -33,9 +33,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Building the iOS application failed (exit $LASTEXITCODE)." }
     & xcrun simctl install $simulator.udid $app
     if ($LASTEXITCODE -ne 0) { throw 'Installing the application on the simulator failed.' }
-    # --console-pty stays attached until the application exits; SIMCTL_CHILD_* variables reach the application.
+    # --console stays attached until the application exits and keeps its standard output and error apart (--console-pty
+    # would merge them); SIMCTL_CHILD_* variables reach the application.
     $start = [Diagnostics.ProcessStartInfo]::new('xcrun')
-    foreach ($argument in @('simctl', 'launch', '--console-pty', '--terminate-running-process', $simulator.udid, $BundleId)) { $start.ArgumentList.Add($argument) }
+    foreach ($argument in @('simctl', 'launch', '--console', '--terminate-running-process', $simulator.udid, $BundleId)) { $start.ArgumentList.Add($argument) }
     foreach ($key in $Environment.Keys) { $start.Environment["SIMCTL_CHILD_$key"] = [string]$Environment[$key] }
     $start.RedirectStandardOutput = $true; $start.RedirectStandardError = $true; $start.UseShellExecute = $false
     $process = [Diagnostics.Process]::Start($start)
@@ -45,9 +46,11 @@ try {
         $process.WaitForExit()
         throw "The application did not finish within $TimeoutSeconds s."
     }
-    # simctl adds a "<bundle id>: <pid>" line; the rest is the application's output (a pty: CR LF line ends).
+    # simctl adds a "<bundle id>: <pid>" line; the rest is the application's output. Its standard error (a runtime
+    # error's location and call stack) goes to standard error, like the desktop launcher's.
     $lines = @($output.Result.Replace("`r`n", "`n") -split "`n" | Where-Object { $_ -notmatch "^$([regex]::Escape($BundleId)): \d+$" })
     [Console]::Out.Write($lines -join "`n")
+    [Console]::Error.Write($errors.Result.Replace("`r`n", "`n"))
     exit 0
 } finally {
     if (-not $Keep) { & xcrun simctl uninstall $simulator.udid $BundleId 2>$null | Out-Null }

@@ -22,6 +22,8 @@ Build:
   aqua_wellplay commit that builds it, `scripts/publish-cli.ps1` no longer fails on a Mac).
 - On macOS the Java binding of a native library output (and every script) finds the pinned JDK: its archive keeps it
   in `Contents/Home` (`toolchain.json` `jdk.macos-arm64.home`), not at the top of its folder.
+- `install-toolchain.ps1 -Tools rust` unpacks the Rust archives on macOS (its bsdtar takes `--include`, not GNU tar's
+  `--wildcards`).
 - `scripts/publish-cli.ps1 -NativeAot` (and `build-release.ps1 -NativeAot`) publishes the compiler with .NET Native AOT:
   one native `aqua` executable that starts without loading .NET, so every command starts about 40 ms sooner and
   `aqua build` of a small program finishes about 4 times sooner. On Windows it needs Visual Studio's C++ build tools,
@@ -34,6 +36,8 @@ Tests:
   library tests compare: the web page keeps standard error apart (`window.aquarius.state.errors`) and `web-run.mjs` and
   `android-run.ps1` print it on standard error, like the desktop launcher.
 - `graphics/wgpu_compute` samples a value that is a whole number on every GPU (it read 127 or 128).
+- iOS simulator runs (`scripts/ios-run.ps1`) keep standard error apart from the output, like the desktop launcher, the
+  web and Android: a runtime error's location and call stack no longer mix into the output the library tests compare.
 
 Performance (generic code, every target):
 
