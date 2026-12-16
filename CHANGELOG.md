@@ -3,7 +3,9 @@
 One version covers the language, the compiler, the CLI, the language server and the VS Code extension; see
 [versioning](docs/versioning.md).
 
-## Unreleased
+## 0.1.9
+
+The release of 0.1.9, after its alpha (0.1.9a, below): everything listed here is new since 0.1.9-alpha.
 
 Performance round (see the plan in reports/drastic-perf-2026-11.md):
 
