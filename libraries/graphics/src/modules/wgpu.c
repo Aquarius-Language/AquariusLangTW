@@ -775,6 +775,16 @@ static void device_LoadTexture(aqua_call *call) {
     if (gfx_texture_load(call, d->device, 0, aqua_self_value(call), &texture)) aqua_return(call, texture);
 }
 
+static double native_total_ms;  /* every member's time since the module loaded (WGPU.NativeMs) */
+#if defined(AQUA_OS_WEB)
+/* The wait counts as native time and as acquiring, as the swap chain's acquire inside Present does on native targets. */
+static void present_resume(void *data) {
+    double waited = gpu_clock_ms() - *(double *)gfx_async_data(data);
+    native_total_ms += waited;
+    gpu_counters.acquire_ms += waited;
+    gfx_async_finish(data, aqua_null());
+}
+#endif
 static void device_Present(aqua_call *call) {
     device_object *d = device_self(call);
     if (!device_live(call, d)) return;
@@ -784,7 +794,14 @@ static void device_Present(aqua_call *call) {
     if (!d->window->window) { gfx_fail(call, "The window has been disposed."); return; }
     if (!target_live(call, t)) return;
     char error[1024];
-    if (!gpu_device_present(d->device, t->target, error, sizeof error)) gfx_fail(call, "%s", error);
+    if (!gpu_device_present(d->device, t->target, error, sizeof error)) { gfx_fail(call, "%s", error); return; }
+#if defined(AQUA_OS_WEB)
+    /* The script goes on once the GPU is at most GPU_FRAMES_IN_FLIGHT frames behind (gpu.h). */
+    gfx_async *a = gfx_async_begin(call, sizeof(double));
+    *(double *)gfx_async_data(a) = gpu_clock_ms();
+    if (!gpu_device_frame_wait(d->device, present_resume, a)) gfx_async_finish(a, aqua_null());
+    gfx_async_end(a);
+#endif
 }
 
 static void device_CreateVertexBuffer(aqua_call *call) {
@@ -1304,7 +1321,6 @@ void gfx_wgpu_destroy(wgpu_state *state) {
 /* Native time per member, kept by the wrappers below (WGPU.Stats). */
 typedef struct call_time { uint64_t count; double ms; } call_time;
 static call_time call_times[128];
-static double native_total_ms;  /* every member's time since the module loaded (WGPU.NativeMs) */
 
 static void device_Profile(aqua_call *call) {
     device_object *d = device_self(call);

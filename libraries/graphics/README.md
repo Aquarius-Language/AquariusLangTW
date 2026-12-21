@@ -68,6 +68,12 @@ frame number) and makes `millis()` advance exactly one frame period per frame, s
 sketch's `frameRate()` however long each frame took to save. Tests: `tests/*.aqua`; a first-line comment says when a
 case needs a window or a GPU device.
 
+On the web a browser never blocks a submit or a canvas texture, so a GPU slower than the animation frames used to
+collect frames of work without limit: seconds of input lag, then the page stalled for over half a second inside
+`writeBuffer` whenever the browser's command buffer filled. `WGPU.Device.Present` therefore waits, as a swap chain's
+acquire does on the desktop, while more than two presented frames are unfinished (`GPU_FRAMES_IN_FLIGHT`, gpu.h); the
+wait counts as acquire and native time in `WGPU.Stats` and `WGPU.NativeMs`. A GPU that keeps up never waits.
+
 ## Speed
 
 Processing draws are batched: consecutive draws with the same pipeline, texture, sampler, scissor and uniform snapshot
