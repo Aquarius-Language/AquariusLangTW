@@ -55,6 +55,14 @@ void gpu_device_flush_targets(gpu_device *device);
 void gpu_device_poll(gpu_device *device, void (*done)(void *data, const char *error), void *data);
 /* Presents `target` scaled onto the device's window surface (sized to the window's framebuffer). */
 bool gpu_device_present(gpu_device *device, gpu_target *target, char *error, size_t error_size);
+#if defined(AQUA_OS_WEB)
+/* A browser never blocks a frame's submit or its canvas texture, so a GPU slower than the script would collect
+   frames of work without limit (seconds of input lag, then the page stalls inside writeBuffer). Like a swap chain's
+   acquire on native targets, presenting waits while more than GPU_FRAMES_IN_FLIGHT presented frames are unfinished:
+   gpu_device_frame_wait returns false when no wait is needed, else calls `resume` once the GPU caught up. */
+#define GPU_FRAMES_IN_FLIGHT 2
+bool gpu_device_frame_wait(gpu_device *device, void (*resume)(void *data), void *data);
+#endif
 /* Presentation waits for the display (Fifo, the default) or not (Mailbox, else Immediate); false when the surface
    cannot present that way (it stays as it was). */
 bool gpu_device_set_vsync(gpu_device *device, bool on);
@@ -173,6 +181,9 @@ bool gpu_texture_generate_mipmaps(gpu_texture *texture);
 int gpu_texture_mip_levels(const gpu_texture *texture);
 /* Replaces the pixels of an RGBA8 texture. Draws recorded earlier keep sampling the old pixels unless `unused`. */
 void gpu_texture_upload(gpu_texture *texture, const uint8_t *rgba, bool unused);
+/* Writes width * height RGBA pixels at (x, y) of mip 0; draws recorded earlier keep sampling the old pixels. False,
+   writing nothing, unless the texture is a 2D rgba8unorm one that holds the rectangle. */
+bool gpu_texture_write(gpu_texture *texture, const uint8_t *rgba, int x, int y, int width, int height);
 void gpu_texture_free(gpu_texture *texture);  /* releases and frees (owner side) */
 bool gpu_texture_released(const gpu_texture *texture);
 int gpu_texture_width(const gpu_texture *texture);

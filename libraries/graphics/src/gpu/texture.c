@@ -206,18 +206,31 @@ bool gpu_texture_generate_mipmaps(gpu_texture *t) {
     return true;
 }
 
-void gpu_texture_upload(gpu_texture *t, const uint8_t *rgba, bool unused) {
-    if (!t->handle) return;
-    gpu_device *device = t->link.device;
-    /* Queue writes run before the next submission: submit recorded draws first so they keep the old pixels. */
-    if (!unused) gpu_device_flush(device);
+static void write_rgba(gpu_texture *t, const uint8_t *rgba, int x, int y, int width, int height) {
     WGPUTexelCopyTextureInfo copy = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
     copy.texture = t->handle; copy.aspect = WGPUTextureAspect_All;
+    copy.origin.x = (uint32_t)x; copy.origin.y = (uint32_t)y;
     WGPUTexelCopyBufferLayout layout = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
-    layout.bytesPerRow = (uint32_t)t->width * 4; layout.rowsPerImage = (uint32_t)t->height;
-    WGPUExtent3D extent = {(uint32_t)t->width, (uint32_t)t->height, 1};
-    wgpuQueueWriteTexture(gpu_device_queue(device), &copy, rgba, (size_t)t->width * (size_t)t->height * 4, &layout, &extent);
-    gpu_counters.texture_writes++; gpu_counters.texture_write_bytes += (uint64_t)t->width * (uint64_t)t->height * 4;
+    layout.bytesPerRow = (uint32_t)width * 4; layout.rowsPerImage = (uint32_t)height;
+    WGPUExtent3D extent = {(uint32_t)width, (uint32_t)height, 1};
+    size_t size = (size_t)width * (size_t)height * 4;
+    wgpuQueueWriteTexture(gpu_device_queue(t->link.device), &copy, rgba, size, &layout, &extent);
+    gpu_counters.texture_writes++; gpu_counters.texture_write_bytes += size;
+}
+
+void gpu_texture_upload(gpu_texture *t, const uint8_t *rgba, bool unused) {
+    if (!t->handle) return;
+    /* Queue writes run before the next submission: submit recorded draws first so they keep the old pixels. */
+    if (!unused) gpu_device_flush(t->link.device);
+    write_rgba(t, rgba, 0, 0, t->width, t->height);
+}
+
+bool gpu_texture_write(gpu_texture *t, const uint8_t *rgba, int x, int y, int width, int height) {
+    if (!t->handle || t->format != WGPUTextureFormat_RGBA8Unorm || t->cube || t->volume) return false;
+    if (x < 0 || y < 0 || width < 1 || height < 1 || width > t->width - x || height > t->height - y) return false;
+    gpu_device_flush(t->link.device);
+    write_rgba(t, rgba, x, y, width, height);
+    return true;
 }
 
 void gpu_texture_release_handles(gpu_texture *t) {

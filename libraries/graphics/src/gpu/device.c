@@ -93,6 +93,11 @@ struct gpu_device {
     bool indirect;                  /* buffers may carry indirect draw arguments (gpu_device_indirect) */
     WGPUCommandEncoder pending;     /* compute dispatches not submitted yet (gpu_device_compute_encoder) */
     gpu_profile_entry results[PROFILE_LABELS]; int result_count; double result_span; uint64_t result_frame;
+#if defined(AQUA_OS_WEB)
+    /* Presented frames the GPU has not finished, and the presenting script waiting for one (gpu_device_frame_wait). */
+    int in_flight;
+    void (*frame_resume)(void *data); void *frame_resume_data;
+#endif
     /* creation */
     gpu_device_done done;
     void *done_data;
@@ -783,6 +788,35 @@ void gpu_device_poll(gpu_device *d, void (*done)(void *data, const char *error),
 
 /* ---- Blits and presentation ---- */
 
+#if defined(AQUA_OS_WEB)
+/* Frames in flight (gpu_device_frame_wait): each presented frame counts until the queue finished its work. */
+static void on_frame_done(WGPUQueueWorkDoneStatus status, WGPUStringView message, void *user, void *unused) {
+    (void)status; (void)message; (void)unused;
+    gpu_device *d = user;
+    d->in_flight--;
+    if (d->frame_resume && d->in_flight <= GPU_FRAMES_IN_FLIGHT) {
+        void (*resume)(void *) = d->frame_resume;
+        d->frame_resume = NULL;
+        resume(d->frame_resume_data);
+    }
+    gpu_device_release(d);
+}
+
+static void track_frame(gpu_device *d) {
+    d->in_flight++;
+    gpu_device_retain(d);
+    WGPUQueueWorkDoneCallbackInfo callback = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
+    callback.mode = GPU_CALLBACK_MODE; callback.callback = on_frame_done; callback.userdata1 = d;
+    wgpuQueueOnSubmittedWorkDone(d->queue, callback);
+}
+
+bool gpu_device_frame_wait(gpu_device *d, void (*resume)(void *data), void *data) {
+    if (d->in_flight <= GPU_FRAMES_IN_FLIGHT || d->frame_resume) return false;
+    d->frame_resume = resume; d->frame_resume_data = data;
+    return true;
+}
+#endif
+
 void gpu_device_blit(gpu_device *d, WGPUTextureView source, WGPUTextureView destination, WGPUTextureFormat format, uint32_t samples) {
     WGPURenderPipeline pipeline = NULL;
     for (int i = 0; i < d->blit_count; i++) if (d->blits[i].format == format && d->blits[i].samples == samples) pipeline = d->blits[i].pipeline;
@@ -929,7 +963,9 @@ bool gpu_device_present(gpu_device *d, gpu_target *target, char *error, size_t e
     WGPUTextureView view = wgpuTextureCreateView(frame.texture, NULL);
     gpu_device_blit(d, gpu_texture_view(gpu_target_color(target)), view, d->config.format, 1);
     gpu_device_submit_pending(d);
-#if !defined(AQUA_OS_WEB)
+#if defined(AQUA_OS_WEB)
+    track_frame(d);
+#else
     double presenting = gpu_clock_ms();
     wgpuSurfacePresent(d->surface); /* the browser presents when the task yields */
     gpu_counters.present_ms += gpu_clock_ms() - presenting;
