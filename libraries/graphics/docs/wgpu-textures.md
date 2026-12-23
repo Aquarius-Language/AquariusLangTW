@@ -41,8 +41,11 @@ shader.setTexture("probe", probe);
 - `DrawProcedural(shader, count, first, [x, y, w, h])` 只繪製剪裁矩形內的像素；`Flush()` 立即送出目前的繪製。長時間的全螢幕通道可分帶繪製並逐帶送出，避免 GPU 看門狗重設裝置。
 - `Prepare(shader)` 預先編譯此目標繪製該 shader 所用的管線；網頁上非同步編譯，不會阻塞瀏覽器的 GPU 執行緒（大型 shader 在 Chrome/D3D12 可能需要一分鐘以上）。
 - 共用深度：`target.ShareDepth(other)` 讓此目標以另一個同尺寸目標的深度附件繪製（例如在一個目標做深度預先通道，在另一個目標以 `"depth": "read"` 著色），回傳是否成功共用（尺寸不同時回傳 false 並使用自己的深度）；此時 `Clear(color)` 保留共用深度，`ClearDepth()` 才清除；`ShareDepth(null)` 停止共用。兩個目標的繪製依序送出，彼此看得到對方寫入的深度。
+- `texture.Write(image, x = 0, y = 0)`：把 `Images` 或其他函式庫的圖片（`aqua_image`）直接寫入 `rgba8unorm` 2D 紋理的一塊區域（mip 0），像素不經過數字陣列；適合每格都在變的畫面（影片、網頁）。先前錄下的繪製仍使用舊像素；圖片超出紋理或格式不符會回報錯誤。
 
-English summary: render targets take `r16float`, `r32float` and `rgba32float` (32-bit float is unfilterable on every
+English summary: `texture.Write(image, x, y)` writes an image over part of a 2D `rgba8unorm` texture (mip 0) without
+going through an array of numbers, for pictures that change every frame (test: `tests/wgpu_texture_write.aqua`).
+Render targets take `r16float`, `r32float` and `rgba32float` (32-bit float is unfilterable on every
 target: read it with `textureLoad`; sampling, `GenerateMipmaps` or presenting it fails clearly, use `rgba16float` to filter) besides `rgba8unorm`/`rgba16float`; `{"attachments": n, "mipLevels": m}` gives several outputs
 (`GetTexture(i)`) and mip chains (`GenerateMipmaps()`); group 2 has textures at 0..7 and 18..31 and an optional
 repeating anisotropic sampler at binding 16; `UserUniforms` (4096 bytes) adds `array<vec4<f32>, N>` and

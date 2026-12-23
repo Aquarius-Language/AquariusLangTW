@@ -154,6 +154,19 @@ bool gfx_texture_load(aqua_call *call, gpu_device *device, uint32_t first, aqua_
 
 static void texture_Dispose(aqua_call *call) { gfx_texture_object_dispose(aqua_call_runtime(call), aqua_self_value(call)); }
 
+/* texture.Write(image[, x, y]): the image's pixels, as they are, over that part of the texture. */
+static void texture_Write(aqua_call *call) {
+    aqua_runtime *rt = aqua_call_runtime(call);
+    gpu_texture *texture = gfx_texture_object_texture(rt, aqua_self_value(call));
+    if (!texture) { gfx_fail(call, "wgpu texture has been disposed."); return; }
+    aqua_image *image = aqua_image_of(rt, aqua_arg(call, 0));
+    if (!image) { gfx_fail(call, "Expected an image."); return; }
+    int x = aqua_argc(call) > 1 ? gfx_int(call, 1) : 0, y = aqua_argc(call) > 2 ? gfx_int(call, 2) : 0;
+    if (aqua_failed(call)) return;
+    if (!gpu_texture_write(texture, image->rgba, x, y, image->width, image->height))
+        gfx_fail(call, "Texture Write needs a 2D rgba8unorm texture that holds the whole image at (%d, %d).", x, y);
+}
+
 /* ---- Buffers ---- */
 
 static void buffer_finalize(aqua_runtime *rt, void *data) {
@@ -1435,7 +1448,7 @@ static void wgpu_Stats(aqua_call *call) {
     X(target_DrawInstanced, "DrawInstanced|實例繪製", 3, 4) X(target_DrawIndirect, "DrawIndirect|間接繪製", 3, 4) X(target_Flush, "Flush|送出", 0, 0) X(target_Prepare, "Prepare|準備", 1, 2) \
     X(target_GenerateMipmaps, "GenerateMipmaps|產生多級紋理", 0, 0) X(target_GetTexture, "GetTexture|取得紋理", 0, 1) X(target_ReadPixels, "ReadPixels|讀取像素", 0, 0) X(target_Save, "Save|儲存", 1, 1) \
     X(target_SetState, "SetState|設定狀態", 1, 1) X(target_ShareDepth, "ShareDepth|共用深度", 0, 1) X(target_ClearDepth, "ClearDepth|清除深度", 0, 0)
-#define TEXTURE_MEMBERS(X) X(texture_Dispose, "Dispose|釋放", 0, 0)
+#define TEXTURE_MEMBERS(X) X(texture_Dispose, "Dispose|釋放", 0, 0) X(texture_Write, "Write|寫入", 1, 3)
 #define VERTEX_MEMBERS(X) X(buffer_Dispose, "Dispose|釋放", 0, 0) X(vertex_Write, "Write|寫入", 1, 1) X(vertex_WriteRange, "WriteRange|寫入範圍", 2, 2)
 #define WINDOW_MEMBERS(X) \
     X(window_Close, "Close|關閉", 0, 0) X(window_Dispose, "Dispose|釋放", 0, 0) X(window_KeyDown, "KeyDown|按鍵按住", 1, 1) \

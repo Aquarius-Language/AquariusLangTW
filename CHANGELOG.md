@@ -3,6 +3,11 @@
 One version covers the language, the compiler, the CLI, the language server and the VS Code extension; see
 [versioning](docs/versioning.md).
 
+## Unreleased
+
+- Graphics: `WGPU.Texture.Write(image[, x, y])` writes an image over part of a 2D `rgba8unorm` texture without going
+  through an array of numbers, for pictures that change every frame (a video, a web page).
+
 ## 0.1.9
 
 The release of 0.1.9, after its alpha (0.1.9a, below): everything listed here is new since 0.1.9-alpha.

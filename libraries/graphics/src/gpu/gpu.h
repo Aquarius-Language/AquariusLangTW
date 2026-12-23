@@ -181,6 +181,9 @@ bool gpu_texture_generate_mipmaps(gpu_texture *texture);
 int gpu_texture_mip_levels(const gpu_texture *texture);
 /* Replaces the pixels of an RGBA8 texture. Draws recorded earlier keep sampling the old pixels unless `unused`. */
 void gpu_texture_upload(gpu_texture *texture, const uint8_t *rgba, bool unused);
+/* Writes width * height RGBA pixels at (x, y) of mip 0; draws recorded earlier keep sampling the old pixels. False,
+   writing nothing, unless the texture is a 2D rgba8unorm one that holds the rectangle. */
+bool gpu_texture_write(gpu_texture *texture, const uint8_t *rgba, int x, int y, int width, int height);
 void gpu_texture_free(gpu_texture *texture);  /* releases and frees (owner side) */
 bool gpu_texture_released(const gpu_texture *texture);
 int gpu_texture_width(const gpu_texture *texture);
