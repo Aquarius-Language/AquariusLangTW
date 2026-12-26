@@ -66,6 +66,12 @@ public class WasmTieredExecutionTest
         "變數 h=函式(n,s){如果(n==0){回傳 s;}回傳 h(n-1,s);};h(5000,\"ok\");",
         "變數 h=函式(n,s){如果(n==0){回傳 0;}回傳 h(n-1,s)+1;};h(700,\"x\");",
         "變數 build=函式(d){如果(d==0){回傳 [0,0];}回傳 [build(d-1),build(d-1)];};變數 check=函式(t,d){如果(d==0){回傳 1;}回傳 1+check(t[0],d-1)+check(t[1],d-1);};check(build(8),8);",
+        // More parameters than the engine passes in registers, rotated so that every one is read, moved and passed on.
+        "變數 r=函式(n,a,b,c,d,e,f,g,h){如果(n==0){回傳 a+b*2+c*3+d*4+e*5+f*6+g*7+h*8;}回傳 r(n-1,b,c,d,e,f,g,h,a+n);};[r(0,1,2,3,4,5,6,7,8),r(50,1,2,3,4,5,6,7,8),r(3000,1,2,3,4,5,6,7,8)];",
+        "變數 r=函式(n,a,b,c,d,e,f,g,h){如果(n==0){回傳 a-b*2+c*3-d*4+e*5-f*6+g*7-h*8;}回傳 r(n-1,b,c,d,e,f,g,h,a)+n*0.5d;};[r(0,1,2.5d,3,4,5.25d,6,7,8),r(301,1,2.5d,3,4,5.25d,6,7,8)];",
+        // Conditions that decide a branch through nested && and ||, which the engine threads past their boolean values.
+        "變數 f=函式(a,b,c){變數 k=0;如果((a>1&&b>1)||(c>1&&!(a>2&&b>2))){k=1;}如果(!(a==b||b==c)&&(a<c||c<b)){k+=2;}k;};變數 t=0;迴圈(變數 i=0;i<64;i++){t=(t*7+f(i%4,i/4%4,i/16))%1000003;};t;",
+        "變數 f=函式(a,n){變數 i=0;變數 s=0;迴圈(;i<n&&a[i]!=9;){如果(a[i]>2&&a[i]<6||a[i]==7){s+=a[i];}i++;};[i,s];};[f([1,2,3,4,5,6,7,8,9,3],10),f([3,3],2),f([],0)];",
         // Typed scalar tier: integer, double, float and boolean results; deoptimization beyond its bounds.
         "變數 f=函式(n){如果(n==0){回傳 0;}回傳 f(n-1)+1;};f(3000);",
         "變數 ack=函式(m,n){如果(m==0){回傳 n+1;}如果(n==0){回傳 ack(m-1,1);}回傳 ack(m-1,ack(m,n-1));};[ack(2,300),ack(3,5)];",

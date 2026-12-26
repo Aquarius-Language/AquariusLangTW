@@ -23,7 +23,8 @@ more target names outside the table.
 
 1. **Table.** Add the row to `targets.list` and to `RuntimeTarget.All`, or remove `planned` from both for a reserved
    target.
-2. **Pins.** In `scripts/toolchain.json`, add the target's prebuilt SDKs (`sdks.wasmtime.<target>`). If the target can
+2. **Pins.** In `scripts/toolchain.json`, add the target's prebuilt SDKs (`sdks.wasmtime.<target>`;
+   [Wasmtime](wasmtime.md) says how to build it). If the target can
    also be a build host, add host archives for `llvm`, `cmake`, `ninja` and `jdk` too. Libraries pin their own
    downloads in their `CMakeLists.txt` (wgpu-native in `libraries/graphics`, ONNX Runtime in `libraries/onnx`).
 3. **Toolchain file.** Add `runtime/sdk/cmake/toolchains/<target>.cmake` with the pinned Clang. It must set
@@ -57,4 +58,4 @@ are the latest worked examples: their rows, `runtime/sdk/cmake/toolchains/macos-
 - **Code signing.** Bytes appended to a Mach-O break its signature, so Apple exports are app bundles whose launcher stays
   unmodified and whose overlay is a file of its own (`ExecutableBundle.WritePayload`), signed ad hoc inside out.
 - **No JIT.** iOS runs every application through the ahead-of-time engine (`host/engine_aot.c`, wasm2c and the pinned
-  Clang) linked statically with the pack's `libaquarius.a`; Wasmtime publishes no iOS C API.
+  Clang) linked statically with the pack's `libaquarius.a`; iOS does not let an app generate code.

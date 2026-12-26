@@ -140,8 +140,8 @@ arguments, make one Web API call and hand the result back; all logic stays in C/
 ## Toolchain
 
 One pinned LLVM Clang (`scripts/toolchain.json`) builds the guest runtime, every web side module, Windows (Clang +
-the llvm-mingw sysroot, never MSVC) and Linux; Android uses the pinned NDK's Clang. Wasmtime and wgpu-native come in as
-pinned prebuilt C SDKs. `scripts/install-toolchain.ps1` installs them and `scripts/build-runtime.ps1` builds the
+the llvm-mingw sysroot, never MSVC) and Linux; Android uses the pinned NDK's Clang. Wasmtime
+([our build of it](docs/wasmtime.md)) and wgpu-native come in as pinned prebuilt C SDKs. `scripts/install-toolchain.ps1` installs them and `scripts/build-runtime.ps1` builds the
 runtime packs into `.native-build/install/<target>`, where the compiler of a checkout finds them.
 
 ## Tests

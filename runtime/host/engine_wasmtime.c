@@ -66,6 +66,11 @@ static wasm_engine_t *shared_engine(void) {
        for Thread workers, which run in their own stores on other OS threads. */
     wasmtime_config_cranelift_opt_level_set(config, WASMTIME_OPT_LEVEL_SPEED);
     wasmtime_config_parallel_compilation_set(config, true);
+    /* A process instantiates its application once, so copying the initial memory is cheaper than mapping a copy-on-write
+       image of it, and the cached code stays small without that page-aligned image. */
+    wasmtime_config_memory_init_cow_set(config, false);
+    /* Large heaps miss the TLB less on Linux and Android; other systems ignore the setting. */
+    wasmtime_config_memory_huge_pages_set(config, true);
     return wasm_engine_new_with_config(config);
 }
 
