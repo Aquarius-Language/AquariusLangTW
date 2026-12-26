@@ -51,7 +51,7 @@ function ConvertTo-WindowsArgument([string]$Argument) {
     if ($Argument -and $Argument -notmatch '[\s"]') { return $Argument }  # wsl.exe does not unquote its own options
     '"' + [regex]::Replace([regex]::Replace($Argument, '(\\*)"', '$1$1\"'), '(\\+)$', '$1$1') + '"'
 }
-function Invoke-Captured([string]$Program, [string[]]$Arguments, [hashtable]$Environment = @{}, [string]$Directory = '') {
+function Invoke-Captured([string]$Program, [string[]]$Arguments, [hashtable]$Environment = @{}, [string]$Directory = '', [int]$Limit = $TimeoutSeconds) {
     $start = [Diagnostics.ProcessStartInfo]::new($Program)
     if ($Directory) { $start.WorkingDirectory = $Directory }
     $start.Arguments = ($Arguments | ForEach-Object { ConvertTo-WindowsArgument $_ }) -join ' '
@@ -62,7 +62,7 @@ function Invoke-Captured([string]$Program, [string[]]$Arguments, [hashtable]$Env
     $process = [Diagnostics.Process]::Start($start)
     $errors = $process.StandardError.ReadToEndAsync()
     $output = $process.StandardOutput.ReadToEndAsync()
-    if (-not $process.WaitForExit($TimeoutSeconds * 1000)) { $process.Kill(); return [pscustomobject]@{ Code = -1; Output = $output.Result; Error = "timed out after $TimeoutSeconds s" } }
+    if (-not $process.WaitForExit($Limit * 1000)) { $process.Kill(); return [pscustomobject]@{ Code = -1; Output = $output.Result; Error = "timed out after $Limit s" } }
     $process.WaitForExit()
     return [pscustomobject]@{ Code = $process.ExitCode; Output = $output.Result.Replace("`r`n", "`n"); Error = $errors.Result }
 }
@@ -160,7 +160,7 @@ foreach ($folder in $folders) {
         $peer = $null
         try {
         foreach ($target in $Targets) {
-            $row = [pscustomobject]@{ Library = $folder.Name; Case = $name; Target = $target; Result = ''; Detail = '' }
+            $row = [pscustomobject]@{ Library = $folder.Name; Case = $name; Target = $target; Result = ''; Seconds = ''; Detail = '' }
             $results.Add($row)
             if ($facts.Targets -notcontains $target -or ($platforms.Count -and $platforms -notcontains (Get-AquaTarget $target).platform)) {
                 $row.Result = 'skip'; $row.Detail = 'not for this target'; continue
@@ -188,6 +188,7 @@ foreach ($folder in $folders) {
             $retried = $false
             $storage = Join-Path ([IO.Path]::GetTempPath()) ("aquarius-test-storage-" + [Guid]::NewGuid().ToString('N'))
             [void](New-Item -ItemType Directory -Path $storage)
+            $clock = [Diagnostics.Stopwatch]::StartNew()
             switch -Wildcard ($target) {
                 # This host's desktop target runs its pack directly.
                 $AquaToolchain.Platform { $run = Invoke-Captured (Join-Path $pack "aquarius$($AquaToolchain.Exe)") @($wasm) (@{ AQUARIUS_STORAGE_ROOT = $storage } + $facts.Environment) $tests }
@@ -200,9 +201,11 @@ foreach ($folder in $folders) {
                     }
                 }
                 # The iOS simulator on a Mac (scripts/ios-run.ps1); devices (ios-arm64) need signing and are not run here.
+                # ios-run.ps1 gives the program's run $TimeoutSeconds; before that it compiles the application ahead of time
+                # and installs it, which for a SaturnUI program alone can take minutes on a CI runner, so it gets longer.
                 'ios-simulator-*' {
                     $run = Invoke-Captured $AquaToolchain.PowerShell @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'ios-run.ps1'), $wasm,
-                        '-Compiler', $Compiler, '-TimeoutSeconds', "$TimeoutSeconds")
+                        '-Compiler', $Compiler, '-TimeoutSeconds', "$TimeoutSeconds") -Limit ($TimeoutSeconds + 480)
                 }
                 'web' { $run = Invoke-Captured 'node' @((Join-Path $PSScriptRoot 'web-run.mjs'), $pack, $wasm, '--timeout', "$TimeoutSeconds", '--fake-camera') }
                 'android-*' {
@@ -227,6 +230,7 @@ foreach ($folder in $folders) {
                     finally { if ($peer) { & $adb reverse --remove "tcp:$($peer.Port)" 2>$null | Out-Null } }
                 }
             }
+            $row.Seconds = [int]$clock.Elapsed.TotalSeconds  # building an iOS or Android application included
             Remove-Item -LiteralPath $storage -Recurse -Force -ErrorAction SilentlyContinue
             # <case>.<platform>.expected (windows, linux, macos, ios, android, web) replaces <case>.expected where a target differs.
             # Window cases see the display: a phone's window is its whole screen and canvases follow the display density,
@@ -250,7 +254,7 @@ foreach ($folder in $folders) {
         if (Test-Path -LiteralPath $wasm) { Remove-Item -LiteralPath $wasm -Force }
     }
 }
-$results | Format-Table -AutoSize -Wrap Library, Case, Target, Result, Detail | Out-String -Width 220 | Write-Host
+$results | Format-Table -AutoSize -Wrap Library, Case, Target, Result, Seconds, Detail | Out-String -Width 220 | Write-Host
 $failed = @($results | Where-Object Result -eq 'FAIL').Count
 $passed = @($results | Where-Object Result -eq 'pass').Count
 $skipped = @($results | Where-Object Result -eq 'skip').Count
