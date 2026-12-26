@@ -5,6 +5,13 @@ One version covers the language, the compiler, the CLI, the language server and 
 
 ## Unreleased
 
+- The native runtime uses our own build of Wasmtime ([docs/wasmtime.md](docs/wasmtime.md)): 52.0.1 instead of the official
+  48.0.2, with faster code for calls with many arguments, chained conditions and rarely taken paths. Measured back to back
+  on Windows and corrected for the drift of the other languages, the classic benchmarks take about 7% less time and the app
+  benchmarks about 2% less. The untyped sieve, which takes 1 to 3 ms and varies a lot, got slower: 14-19% in
+  three of its four measurements and 87% in the fourth.
+  The engine keeps a smaller compiled copy of each program, small programs start sooner, and the Windows runtime is 36 MB
+  instead of 66 MB. On Linux and Android, large heaps ask for huge memory pages.
 - Graphics: `WGPU.Texture.Write(image[, x, y])` writes an image over part of a 2D `rgba8unorm` texture without going
   through an array of numbers, for pictures that change every frame (a video, a web page).
 

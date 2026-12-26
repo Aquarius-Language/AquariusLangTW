@@ -105,13 +105,13 @@
   },
   "sdks": {
     "wasmtime": {
-      "version": "48.0.2",
-      "base": "https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.2/",
-      "windows-x64": { "file": "wasmtime-v48.0.2-x86_64-mingw-c-api.zip", "sha256": "597cc4c2fd2dc7e58ac1e217fc9b3a56026831a3ed69e389f381a48846556714" },
-      "linux-x64": { "file": "wasmtime-v48.0.2-x86_64-linux-c-api.tar.xz", "sha256": "d9a2b5dfaf688035f288a7ae81a4b96c3acdd3e849262c2ab577b61908c3f9f9" },
-      "android-arm64-v8a": { "file": "wasmtime-v48.0.2-aarch64-android-c-api.tar.xz", "sha256": "812c8880c8fde10061c706f7d145d50fee16ad3e2913861289504285b69913aa" },
-      "android-x86_64": { "file": "wasmtime-v48.0.2-x86_64-android-c-api.tar.xz", "sha256": "bbc435dff8c783e62803bc6b4ebb2c6ce8ec23f00be66b4beb3407bb8ab966b1" },
-      "macos-arm64": { "file": "wasmtime-v48.0.2-aarch64-macos-c-api.tar.xz", "sha256": "c4b95346d92168963607f8ac56ef70298aa83b9d2b23af3e801759df3443ed09" }
+      "version": "52.0.1-aquarius.1",
+      "base": "https://github.com/Aquarius-Language/AquariusWasmtime/releases/download/v52.0.1-aquarius.1/",
+      "windows-x64": { "file": "wasmtime-v52.0.1-aquarius.1-windows-x64.tar.xz", "sha256": "f13c76c71d686cef81fe2e373e2b5eb805d520a1d41219cd4d10212016d0da20" },
+      "linux-x64": { "file": "wasmtime-v52.0.1-aquarius.1-linux-x64.tar.xz", "sha256": "4cf4f44b7c70446ae75b0556999bb3d5d3eee576839b891a74bb504a5f30d021" },
+      "android-arm64-v8a": { "file": "wasmtime-v52.0.1-aquarius.1-android-arm64-v8a.tar.xz", "sha256": "3a0bac3af348e87959d803b64e0d7c638f63517b75fcb37bf1cff710d3df3ddd" },
+      "android-x86_64": { "file": "wasmtime-v52.0.1-aquarius.1-android-x86_64.tar.xz", "sha256": "a4b591184254ba281837c36ffd710fc82cddf39e5477f17ef974f0c47320fd67" },
+      "macos-arm64": { "file": "wasmtime-v52.0.1-aquarius.1-macos-arm64.tar.xz", "sha256": "88f50e03aa80a4691cc59cc585c435d136ce2dffec29bf85052f90f5b0f36456" }
     }
   }
 }

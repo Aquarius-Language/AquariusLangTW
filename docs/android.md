@@ -1,6 +1,6 @@
 # 原生 Android 平台 / Native Android
 
-Android 執行與桌面相同的 C 主機核心與預設函式庫：`libaquarius.so` 以 Wasmtime 48.0.2 執行應用程式的 Wasm，
+Android 執行與桌面相同的 C 主機核心與預設函式庫：`libaquarius.so` 以 Wasmtime 執行應用程式的 Wasm，
 平台差異只在 `runtime/platform/android`。Java 只有 `AquariusActivity`（`NativeActivity` 子類別），只轉交 Android
 僅交給 Java 的事件：activity 結果、權限結果、視窗 insets 與輸入法文字。沒有 WebView、JavaScript 引擎或 Gradle 專案。
 
@@ -33,7 +33,7 @@ scripts/install-toolchain.ps1 -Targets android-arm64-v8a,android-x86_64
 scripts/build-runtime.ps1 -Targets android-arm64-v8a,android-x86_64   # 需要 ANDROID_HOME 與鎖定的 NDK 28.2
 ```
 
-C/C++ 以 NDK 的 Clang 編譯，Wasmtime 使用官方預先建置的 C API。
+C/C++ 以 NDK 的 Clang 編譯，Wasmtime 使用鎖定版本的預先建置 C API（見 [Wasmtime 核心](wasmtime.md)）。
 
 ## 函式庫 / Libraries
 
